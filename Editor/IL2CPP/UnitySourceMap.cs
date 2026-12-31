@@ -10,6 +10,14 @@ namespace CodegenLens.Editor
         private const string Prefix = "//<source_info:";
         private static readonly Regex Marker = new Regex(@"^//<source_info:(.+):(\d+)>$");
 
+        public static string MarkerPath(string line)
+        {
+            if (!line.Contains(Prefix))
+                return null;
+            var match = Marker.Match(line.Trim());
+            return match.Success ? match.Groups[1].Value : null;
+        }
+
         public static void Apply(SourceFile file, SourceMethod source, SourceMethod cpp)
         {
             if (!cpp.Code.Contains(Prefix))

@@ -242,6 +242,8 @@ In this Windows build, Unity links C# line 8 to five C++ lines. The native PDB h
 
 **C# to C++** uses only IL2CPP's `//<source_info:...>` comments. Consecutive markers share the following code through the next marker or method end. Comments, blank lines, braces and IL labels are excluded. Unity can emit an expression under a later statement's marker or omit a marker. The earlier statement may highlight only operand loads or have no C++ match.
 
+Codegen Lens displays project-relative paths in source markers, file tooltips and build messages. For external source files without a recognizable Unity folder, it shows only the filename. Mapping uses the original paths in the build.
+
 **C++ to ARM64** uses the selected function's DWARF location in the inline stack. The file and line must match the generated C++ body, even when an IL2CPP helper is the innermost frame. Instructions with line zero or no matching location remain unlinked. Optimized code can share instructions across statements or remove operations entirely.
 
 **C++ to x86-64** uses address ranges recorded in the native PDB for the selected function or inline site. When a zero-length entry and a line covering instructions share an address, Codegen Lens uses the line covering the bytes. An instruction without a matching C++ location stays unlinked.

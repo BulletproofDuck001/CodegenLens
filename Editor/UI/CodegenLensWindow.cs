@@ -22,6 +22,7 @@ namespace CodegenLens.Editor
         private readonly MethodPanes panes = new MethodPanes();
         private readonly InstructionInspector inspector = new InstructionInspector();
         private MethodInspection inspection;
+        private DisplayPaths paths;
         private SourceMapControl sourceMap;
         private bool locationMenuOpen;
 
@@ -44,6 +45,8 @@ namespace CodegenLens.Editor
             wantsMouseMove = true;
             Target = CodegenTarget.Current;
             string project = Directory.GetParent(Application.dataPath).FullName;
+            paths = new DisplayPaths(project, EditorApplication.applicationContentsPath);
+            panes.Cpp.FormatLine = paths.SourceMarker;
             inspection = new MethodInspection(panes, project, Repaint);
             sourceMap = new SourceMapControl(project, Repaint);
             RefreshAssemblies();
@@ -104,7 +107,7 @@ namespace CodegenLens.Editor
                 }
                 catch (Exception exception)
                 {
-                    methodError = exception.GetBaseException().Message;
+                    methodError = paths.InMessage(exception.GetBaseException().Message, sourceFile?.PhysicalPath ?? path);
                 }
             }
 
@@ -206,21 +209,25 @@ namespace CodegenLens.Editor
                 menu.Show(rect);
             }
 
-            var fileLabel = string.IsNullOrEmpty(selectedFilePath) ? "Select C# file…" : Path.GetFileName(selectedFilePath);
+            string filePath = paths.Relative(selectedFilePath);
+            var fileLabel = string.IsNullOrEmpty(filePath) ? "Select C# file…" : Path.GetFileName(filePath);
             if (selectedAssembly == null)
                 fileLabel = "Select an assembly first";
             else if (sourceFiles.Length == 0)
                 fileLabel = "No C# source files available";
 
             if (Selector(toolbar.File, "C# file", fileLabel, Icon.File, Green, sourceFiles.Length > 0, out rect,
-                selectedFilePath, toolbar.ShowFieldIcons))
+                filePath, toolbar.ShowFieldIcons))
             {
                 var menu = CreateDropdown("C# Files", SelectFile);
                 foreach (var group in sourceFiles.GroupBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
                 {
                     bool showFolder = group.Count() > 1;
                     foreach (var path in group)
-                        menu.Add(path, showFolder ? $"{Path.GetFileName(path)}  ({Path.GetDirectoryName(path)})" : group.Key);
+                    {
+                        string folder = showFolder ? Path.GetDirectoryName(paths.Relative(path)) : null;
+                        menu.Add(path, string.IsNullOrEmpty(folder) ? group.Key : $"{Path.GetFileName(path)}  ({folder})");
+                    }
                 }
                 menu.Show(rect);
             }
@@ -331,8 +338,9 @@ namespace CodegenLens.Editor
             bool choices = false;
             if (source)
             {
-                title = Path.GetFileName(selectedFilePath);
-                tooltip = selectedFilePath + "\nClick a line in any pane to see related code. Click the same line again to clear.";
+                string filePath = paths.Relative(selectedFilePath);
+                title = Path.GetFileName(filePath);
+                tooltip = filePath + "\nClick a line in any pane to see related code. Click the same line again to clear.";
             }
             else if (cpp)
             {
@@ -356,6 +364,7 @@ namespace CodegenLens.Editor
                     tooltip += "\nChoose where to inspect this method in the compiled player.";
             }
 
+            tooltip = paths.InMessage(tooltip);
             var status = panes.HeaderStatus(pane, tooltip);
             var header = new Rect(area.x, area.y, area.width, LensLayout.HeaderHeight);
             EditorGUI.DrawRect(header, Theme(0x3c3c3c, 0xcbcbcb));
@@ -480,8 +489,9 @@ namespace CodegenLens.Editor
             menu.Show(rect);
         }
 
-        private static void DrawStatus(Rect area, string message)
+        private void DrawStatus(Rect area, string message)
         {
+            message = paths.InMessage(message);
             EditorGUI.DrawRect(area, Background);
             var rect = new Rect(area.x + 12, area.y + 10, Mathf.Max(0, area.width - 24), Mathf.Max(0, area.height - 10));
             GUI.Label(rect, new GUIContent(message, message), EditorStyles.wordWrappedLabel);

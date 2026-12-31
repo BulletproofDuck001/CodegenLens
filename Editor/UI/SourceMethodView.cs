@@ -28,6 +28,7 @@ namespace CodegenLens.Editor
         private bool dark;
 
         public SourceMethod Method { get; private set; }
+        public Func<string, string> FormatLine { private get; set; }
         public int MatchCount => highlights.Count;
         public IEnumerable<int> HighlightedLines => highlights.Select(row => Method.FirstLine + row);
 
@@ -98,7 +99,7 @@ namespace CodegenLens.Editor
             lines = new (string, int, string)[source.Count];
             for (int i = 0; i < source.Count; i++)
             {
-                string line = ExpandTabs(source[i]);
+                string line = ExpandTabs(FormatLine?.Invoke(source[i]) ?? source[i]);
                 string text = line.TrimStart(' ');
                 lines[i] = (method.LineLabel(i), line.Length - text.Length, text);
             }
