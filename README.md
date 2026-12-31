@@ -2,6 +2,8 @@
 
 Inspect the C# source, generated IL2CPP C++ and native instructions of a method in a completed Android ARM64 or Windows x86-64 build. Click a line in any pane to follow its matches in the other two.
 
+![Codegen Lens highlights the C# cooldown subtraction, five generated C++ lines and four ARM64 instructions.](Documentation~/images/arm64-overview.png)
+
 The [code walkthrough](Documentation~/index.md) follows one C# statement through all three panes and explains each Editor source file. See the [changelog](CHANGELOG.md) for release notes.
 
 ## Install locally
@@ -42,6 +44,8 @@ Click an instruction or its address to see what it does with its operands and hi
 
 - On **Windows x86-64**, `subss xmm0,xmm1` subtracts the low float in `xmm1` from the low float in `xmm0` and writes the result back to `xmm0`.
 - On **Android ARM64**, `fsub s0, s1, s0` subtracts the old value of `s0` from `s1` and writes the result to `s0`.
+
+![The x86-64 instruction inspector shows that subss reads xmm0 and xmm1, writes to xmm0 and feeds a movss instruction.](Documentation~/images/x86-64-inspector.png)
 
 **Inputs** lists the registers, constants, memory operands or flags the instruction uses. **Writes** shows what it changes. For a conditional jump, the inspector can use an earlier comparison to explain the condition in terms of its operands.
 
