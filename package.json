@@ -1,0 +1,12 @@
+{
+  "name": "com.codegenexplorer.editor",
+  "displayName": "Unity Codegen Explorer",
+  "version": "0.1.0",
+  "unity": "2020.3",
+  "unityRelease": "49f1",
+  "description": "Compare C# methods, generated IL2CPP C++ and native disassembly from Android ARM64 and Windows x86-64 builds.",
+  "dependencies": {
+    "com.unity.nuget.mono-cecil": "1.11.6",
+    "com.unity.modules.imgui": "1.0.0"
+  }
+}
