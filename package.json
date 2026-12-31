@@ -1,10 +1,26 @@
 {
-  "name": "com.codegenexplorer.editor",
-  "displayName": "Unity Codegen Explorer",
+  "name": "com.codegenlens.editor",
+  "displayName": "Codegen Lens",
   "version": "0.1.0",
+  "license": "MIT",
   "unity": "2020.3",
   "unityRelease": "49f1",
-  "description": "Compare C# methods, generated IL2CPP C++ and native disassembly from Android ARM64 and Windows x86-64 builds.",
+  "description": "Trace C# methods through IL2CPP-generated C++ to Android ARM64 or Windows x86-64 disassembly in the Unity Editor. Select an instruction to see what it reads and writes.",
+  "author": {
+    "name": "Codegen Lens contributors"
+  },
+  "keywords": [
+    "il2cpp",
+    "codegen",
+    "csharp",
+    "cpp",
+    "disassembly",
+    "source-mapping",
+    "android",
+    "arm64",
+    "windows",
+    "x86-64"
+  ],
   "dependencies": {
     "com.unity.nuget.mono-cecil": "1.11.6",
     "com.unity.modules.imgui": "1.0.0"
