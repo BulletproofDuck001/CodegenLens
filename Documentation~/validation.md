@@ -4,7 +4,7 @@ The benchmark measures how often Codegen Lens can find **every implementation** 
 
 ## Test setup
 
-The same small C# project was built in Release with IL2CPP and `EmitSourceMapping` for Android ARM64 and Windows x86-64 on a Windows host. The tests include overloads, nested types, methods on generic types, generic methods, shared bodies and methods whose managed row changed after linking. All 146 Edit Mode tests passed in each of the seven Editors. The checks ran headlessly.
+The same small C# project was built in Release with IL2CPP and `EmitSourceMapping` for Android ARM64 and Windows x86-64 on a Windows host. The tests include overloads, nested types, methods on generic types, generic methods, shared bodies and methods whose managed row changed after linking. The original comparison ran 146 Edit Mode tests in each of the seven Editors. The later Windows verification below ran the expanded suite. The checks ran headlessly.
 
 ## From a selectable C# declaration
 
@@ -35,7 +35,28 @@ The broader check includes Unity and framework assemblies. A definition counts o
 
 The independent check compared 285,321 non-null pointer slots against generated C++ and native symbols. All matched. Several slots can name the same implementation. The remaining 166 definitions had no callable target. Of these, 102 had no generic specification, 16 had only open type arguments and 48 had null pointers.
 
-## Time to find generated C++
+## Windows lookup by name and address
+
+For each patch we built a fresh Windows x86-64 player and ran the 156 package tests plus one integration test in the matching Editor. All passed. The integration test required the name and address lookup to return the exact set of generated function names for 38 declarations per build, including seven generic cases. It also checked the starting address and decoded instructions for a sample of bodies.
+
+| Unity patch | Declarations | C++ bodies | Disassembled samples | Non-null slots checked |
+| --- | ---: | ---: | ---: | ---: |
+| 2020.3.49f1 | 38 / 38 | 47 | 7 | 18,553 |
+| 2021.3.45f2 | 38 / 38 | 47 | 7 | 15,563 |
+| 2022.3.62f3 | 38 / 38 | 51 | 9 | 17,629 |
+| 2023.2.22f1 | 38 / 38 | 51 | 9 | 31,114 |
+| 6000.0.85f2 | 38 / 38 | 51 | 9 | 32,496 |
+| 6000.3.27f2 | 38 / 38 | 51 | 9 | 30,652 |
+| 6000.7.0f1 | 38 / 38 | 48 | 9 | 32,022 |
+| **Total** | **266 / 266** | **346** | **59** | **178,029** |
+
+All 266 selections succeeded without a full PDB scan. In separate checks on each build, we removed the pointer table or substituted a name from another address. The full scan recovered the expected ordinary function in all 14 cases.
+
+For every non-null ordinary and generic slot, we checked that a full PDB scan contained the same name, address and size. All 178,029 slots above and 574,284 slots from two larger Windows builds matched. This measures symbol resolution. Line highlighting still depends on the debug records for each body.
+
+In one of the larger builds, 38 selections in forward and reverse order returned the same 65 C++ bodies and native ranges in each pass. Mean time per selection fell from 1,862 ms with a full PDB scan to 373 ms with name and address lookup. A separate run during other builds averaged 409 ms. These times cover `Il2CppMethodReader.Read` and exclude disassembly, inline discovery and rendering.
+
+## Earlier timings before Windows lookup by name and address
 
 These are elapsed milliseconds per `Il2CppMethodReader.Read` on the small project, with a fresh reader for each selection. Each cell shows the median and 95th percentile. The table lookup ran first. Timings include failed and partial lookups, which can finish early. They exclude disassembly, inline discovery and window rendering.
 
@@ -52,7 +73,7 @@ Larger builds can take longer. In a separate Unity 6.7 project, one generic meth
 
 ## Why keep the generated tables?
 
-- Older Windows builds can have several C++ functions at one address and no method definition index in the generated body. Codegen Lens uses the exact pointer table slot to select a symbol, then verifies its address.
+- The Windows reader gets the function name from the generated pointer table, then verifies its address in the PDB. This also distinguishes shared functions in older builds that omit the method definition index.
 - On Bee builds the generated tables can still provide C++ when native registration data or matching symbols are unavailable. This fallback can miss generic bodies.
 - Unity 2020.3 needs `global-metadata.dat` to recover the linked method slot from the cached managed assembly. If the surviving overload is ambiguous, the reader stops.
 

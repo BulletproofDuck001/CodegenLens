@@ -2,6 +2,7 @@ namespace CodegenLens.Editor
 {
     internal readonly struct Il2CppCodeRegistration
     {
+        private const int ModuleMethodsOffset = 8;
         private const int GenericMethodsOffset = 16;
         private const int InvokerCountOffset = 40;
         private readonly ulong modules;
@@ -22,6 +23,7 @@ namespace CodegenLens.Editor
 
         public Il2CppPointerTable Modules => new Il2CppPointerTable(image, modules);
         public Il2CppPointerTable GenericMethods => new Il2CppPointerTable(image, address + GenericMethodsOffset);
+        public Il2CppPointerTable ModuleMethods(ulong module) => new Il2CppPointerTable(image, module + ModuleMethodsOffset);
         public int InvokerCount => image.ReadInt32(address + InvokerCountOffset);
     }
 }

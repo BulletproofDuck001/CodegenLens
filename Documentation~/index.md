@@ -185,7 +185,7 @@ var matches = resolver.Resolve(strippedMethod, cancellation).ToArray();
 2. `Resolve` obtains the global definition index from the stripped method. It scans the registrations from metadata or the native library and keeps every entry for that definition.
 3. Each matching `registration.Slot` selects a pointer at `table start + slot × 8`. `ReadFunction` applies the same pointer and executable address checks as the ordinary resolver. The address points to the method body. Any invoker and adjustor thunk indexes stay on the registration.
 
-An empty result means there are no registrations for that definition. A registration with a null `address` has no function in its slot. Different specifications can share the same address, so keep the registrations separate. To look up symbol names and sizes, pass the set of non-null addresses to `IRegistrationImage.Functions` in one call. Type and method argument indexes remain numeric.
+An empty result means there are no registrations for that definition. A registration with a null `address` has no function in its slot. Different specifications can share the same address, so keep the registrations separate. Android resolves these addresses in one ELF symbol scan. Windows checks each generated name against the address in its slot. Type and method argument indexes remain numeric.
 
 #### Finding generated C++ by native address
 
@@ -209,8 +209,8 @@ The lookup needs the ELF symbol table and generated C++ files. Missing DWARF lin
 | --- | --- |
 | [WindowsX64Target.cs](../Editor/Native/Windows/WindowsX64Target.cs) | Locates `WinPlayerBuildProgram` output or the Unity 2020.3 Windows x64 cache. `VisualCppTools` uses `vswhere` to find the MSVC disassembler and the Visual Studio Debug Interface Access (DIA) runtime. |
 | [PeFile.cs](../Editor/Native/Windows/PeFile.cs) | Maps `GameAssembly.dll` read-only, checks the x86-64 PE headers and reads the sections, image base and CodeView identity. |
-| [PeImage.cs](../Editor/Native/Windows/PeImage.cs) | Looks up registration data in the PDB, reads pointers from the DLL and collects all function names at the requested addresses. |
-| [PeCppResolver.cs](../Editor/Native/Windows/PeCppResolver.cs) | Uses PDB filenames as search hints and matches symbols to generated C++ definitions. |
+| [PeImage.cs](../Editor/Native/Windows/PeImage.cs) | Looks up registration data in the PDB, reads pointers from the DLL and verifies function names, addresses and sizes. |
+| [PeCppResolver.cs](../Editor/Native/Windows/PeCppResolver.cs) | Matches pointer table names to registered addresses, then uses PDB filenames to locate generated C++ definitions. |
 | [PeBinaryReader.cs](../Editor/Native/Windows/PeBinaryReader.cs) | Rechecks the image base, PDB GUID and age before using registered addresses for disassembly. |
 | [DiaSession.cs](../Editor/Native/Windows/DiaSession.cs) | Loads the DIA library, opens the matching native PDB and enumerates symbols, inline sites and lines. `Handle` wraps a COM pointer. Its numeric slots select methods on the corresponding DIA interface. Disposal releases handles and the library. |
 | [PdbDebugInfoReader.cs](../Editor/Native/Windows/PdbDebugInfoReader.cs) | Converts relative addresses using the image base, reconstructs caller chains and excludes recognized trailing static data. A line covers an instruction when its address falls in a positive-length interval for the selected C++ file and body. |
@@ -222,9 +222,11 @@ The Windows **native PDB** connects machine instructions to C++. The **managed P
 
 1. `DiaSession` opens `GameAssembly.pdb` with the GUID and age from the DLL. The PDB gives the relative virtual address (RVA) of `g_CodeRegistration` and, for generic methods, `g_MetadataRegistration`. Add the DLL image base to convert an RVA to a virtual address.
 2. `PeFile` finds the section containing a virtual address. Its file offset is `section raw offset + (address - image base - section RVA)`. Each 64-bit pointer in the DLL already includes the image base. A null function pointer has no standalone code.
-3. `RegisteredMethods` counts distinct non-null slots and collects their addresses. The Windows linker can fold identical functions into one address. A single symbol lookup at that address can hide other names, so `PeImage.Functions` scans the PDB functions once per method selection and keeps all names at the requested addresses.
-4. At shared addresses on version 112, `ReadBySymbols` requires the exact Unity method definition index in the generated C++. Earlier versions can omit that annotation. In those builds `ReadSharedSymbols` reads the exact slot in `s_methodPointers` or `g_Il2CppGenericMethodPointers` and verifies the symbol name at the same native address in the PDB. That excludes unrelated methods sharing the same instructions. If the matching body count differs from the slot count, the reader tries the generated tables. The picker lists the matching definitions in source order. It makes no assumption about which name comes first in the PDB.
-5. Switching bodies reuses the registered addresses and opens a fresh DIA session for the selected symbol and its inline sites. The PDB may attribute the shared instructions to a single C++ body. Only that body receives those highlights.
+3. `RegisteredMethods` keeps each non-null slot and its address. For example, for ordinary slot 21, `ReadPointerNames` reads entry 21 of `s_methodPointers` in the assembly's `_CodeGen.c` file. For generic slots it reads `g_Il2CppGenericMethodPointers`. It stops after finding the requested names, including any overloads needed for inline lookup.
+4. `PeCppResolver.FindByName` asks DIA for each name. `PeImage.FunctionSize` accepts one exact match at the slot's address with a nonzero size inside executable code. The linker can place several names at the same address. Checking both fields keeps those implementations distinct.
+5. If the table is missing or a selected name cannot be verified, `ScanFunctions` scans the PDB once for all names at the registered addresses. For shared addresses it uses Unity's method definition index when available. Older layouts require the pointer table to distinguish aliases. If registration cannot identify the bodies, the generated-table fallback can still provide C++.
+6. `ReadBySymbols` looks for the matching C++ definitions. To flag shared instructions even when the selected method has only one name, `HasSharedAddress` checks for duplicate pointers in the DLL's registration tables. It stops on the first match.
+7. Switching bodies reuses the registered addresses and opens a fresh DIA session for the selected symbol and its inline sites. The PDB may attribute the shared instructions to a single C++ body. Only that body receives those highlights.
 
 ## 5. Connect selections in both directions
 

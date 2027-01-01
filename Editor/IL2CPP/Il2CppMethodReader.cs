@@ -171,12 +171,14 @@ namespace CodegenLens.Editor
             return bodies;
         }
 
-        private static IEnumerable<(int slot, string pointer)> MethodPointers(string path, bool generic = false)
+        private static IEnumerable<(int slot, string pointer)> MethodPointers(string path, bool generic = false,
+            ISet<int> requested = null, CancellationToken cancellation = default)
         {
             int slot = 0;
             bool inTable = false;
             foreach (string line in File.ReadLines(path))
             {
+                cancellation.ThrowIfCancellationRequested();
                 if (!inTable)
                 {
                     inTable = generic
@@ -184,11 +186,19 @@ namespace CodegenLens.Editor
                         : line.Contains("Il2CppMethodPointer s_methodPointers[");
                     continue;
                 }
-                string entry = line.Trim();
-                if (entry.Length == 0 || entry == "{")
+
+                int start = 0;
+                while (start < line.Length && char.IsWhiteSpace(line[start]))
+                    start++;
+                if (start == line.Length || line[start] == '{')
                     continue;
-                if (entry.StartsWith("}", StringComparison.Ordinal))
+                if (line[start] == '}')
                     break;
+
+                int index = slot++;
+                if (requested != null && !requested.Contains(index))
+                    continue;
+                string entry = line.Trim();
                 if (generic)
                 {
                     int comment = entry.IndexOf("/*", StringComparison.Ordinal);
@@ -196,29 +206,28 @@ namespace CodegenLens.Editor
                         entry = entry.Substring(0, comment);
                     entry = entry.Substring(entry.LastIndexOf('&') + 1).Trim();
                 }
-                yield return (slot++, entry.TrimEnd(','));
+                yield return (index, entry.TrimEnd(','));
             }
         }
 
-        internal string[] ReadSharedSymbols(RegisteredMethods methods, CancellationToken cancellation)
+        internal Dictionary<int, string> ReadPointerNames(RegisteredMethods methods, CancellationToken cancellation)
         {
             bool generic = methods.Definition.HasValue;
             string table = Path.Combine(Build.Cpp, generic ? "Il2CppGenericMethodPointerTable.c" :
                 Source.AssemblyName + "_CodeGen.c");
             if (generic && !File.Exists(table))
                 table = Path.ChangeExtension(table, ".cpp");
-            var entries = methods.NativeSlots.ToDictionary(entry => entry.slot, entry => entry.address);
-            var names = new List<string>();
-            foreach (var (slot, name) in MethodPointers(table, generic))
+
+            var requested = new HashSet<int>(methods.Slots.Select(s => s.slot));
+            requested.UnionWith(methods.Overloads.Select(o => o.slot));
+            var names = new Dictionary<int, string>();
+            foreach (var (slot, name) in MethodPointers(table, generic, requested, cancellation))
             {
-                cancellation.ThrowIfCancellationRequested();
-                if (!entries.TryGetValue(slot, out ulong address))
-                    continue;
-                if (!methods.Functions.Any(f => f.address == address && f.name == name))
-                    throw new InvalidDataException("The generated pointer table disagrees with native symbols.");
-                names.Add(name);
-                if (names.Count == entries.Count)
-                    return names.ToArray();
+                if (name == "" || name == "NULL" || name == "0" || name == "nullptr")
+                    throw new InvalidDataException("Missing function name in the generated pointer table.");
+                names.Add(slot, name);
+                if (names.Count == requested.Count)
+                    return names;
             }
             throw new InvalidDataException("Missing registered slots in the generated pointer table.");
         }

@@ -9,12 +9,19 @@ namespace CodegenLens.Editor
 {
     internal sealed class RegisteredMethods
     {
+        public readonly (int slot, ulong address)[] Slots;
+        public readonly (int slot, ulong address, int parameters)[] Overloads;
         public readonly int? Definition;
-        public readonly int SlotCount;
-        public (int slot, ulong address)[] NativeSlots { get; private set; }
-        public readonly ulong[] Addresses;
-        public readonly (ulong address, ulong size, string name)[] Functions;
-        public readonly string[] Names;
+        public readonly bool UsesNativeTables;
+
+        internal RegisteredMethods((int slot, ulong address)[] slots, int? definition = null,
+            bool usesNativeTables = false, (int slot, ulong address, int parameters)[] overloads = null)
+        {
+            Slots = slots;
+            Definition = definition;
+            UsesNativeTables = usesNativeTables;
+            Overloads = overloads ?? Array.Empty<(int, ulong, int)>();
+        }
 
         public static RegisteredMethods Read(IRegistrationImage image, Il2CppMethodReader reader,
             MethodDefinition method, CancellationToken cancellation)
@@ -28,55 +35,42 @@ namespace CodegenLens.Editor
                 var resolver = new GenericMethodResolver(image, metadata);
                 var slots = resolver.Resolve(method, cancellation).Where(row => row.address.HasValue)
                     .GroupBy(row => row.registration.Slot).Select(group => group.First()).ToArray();
-                var result = new RegisteredMethods(image, reader, slots.Select(row => row.address),
-                    slots.Length == 0 ? (int?)null : slots[0].registration.Definition);
-                if (metadata.UsesNativeTables)
-                    result.NativeSlots = slots.Select(row => (row.registration.Slot, row.address.Value)).ToArray();
-                return result;
+                return new RegisteredMethods(slots.Select(row => (row.registration.Slot, row.address.Value)).ToArray(),
+                    slots.Length == 0 ? (int?)null : slots[0].registration.Definition, metadata.UsesNativeTables);
             }
 
             var ordinary = new OrdinaryMethodResolver(image, method.Module);
             var selected = ordinary.Resolve(method, reader.LinkedSlot);
-            var overloads = new Dictionary<ulong, int>();
+            if (!selected.HasValue)
+                return new RegisteredMethods(Array.Empty<(int, ulong)>());
+
+            int slot = reader.LinkedSlot ?? ManagedMethodResolver.MethodSlot(method);
+            var overloads = new List<(int, ulong, int)>();
             foreach (var sibling in method.DeclaringType.Methods)
             {
                 if (reader.LinkedSlot.HasValue || sibling == method || sibling.Name != method.Name || sibling.HasGenericParameters)
                     continue;
                 var address = ordinary.Resolve(sibling);
                 if (address.HasValue && address != selected)
-                    overloads[address.Value] = sibling.Parameters.Count;
+                    overloads.Add((ManagedMethodResolver.MethodSlot(sibling), address.Value, sibling.Parameters.Count));
             }
-            var methods = new RegisteredMethods(image, reader, new[] { selected }, null, overloads);
-            if (selected.HasValue)
-                methods.NativeSlots = new[] { (reader.LinkedSlot ?? ManagedMethodResolver.MethodSlot(method), selected.Value) };
-            return methods;
+            return new RegisteredMethods(new[] { (slot, selected.Value) }, overloads: overloads.ToArray());
         }
 
-        public RegisteredMethods(IRegistrationImage image, Il2CppMethodReader reader, IEnumerable<ulong?> addresses,
-            int? definition, Dictionary<ulong, int> overloads = null)
+        public (ulong address, ulong size, string name)[] ScanFunctions(IRegistrationImage image, Il2CppMethodReader reader)
         {
-            Definition = definition;
-            var slots = addresses.Select(address => address.GetValueOrDefault()).Where(address => address != 0).ToArray();
-            SlotCount = slots.Length;
-            Addresses = slots.Distinct().ToArray();
-            if (Addresses.Length == 0)
-            {
-                Functions = Array.Empty<(ulong, ulong, string)>();
-                Names = Array.Empty<string>();
-                return;
-            }
+            if (Slots.Length == 0)
+                return Array.Empty<(ulong, ulong, string)>();
 
-            var requested = new HashSet<ulong>(Addresses);
-            if (overloads != null)
-                requested.UnionWith(overloads.Keys);
+            var addresses = Slots.Select(s => s.address).Distinct().ToArray();
+            var requested = new HashSet<ulong>(addresses);
+            requested.UnionWith(Overloads.Select(o => o.address));
             var functions = image.Functions(requested).ToLookup(f => f.address);
-            if (overloads != null)
-                foreach (var pair in overloads)
-                    if (functions[pair.Key].Count() == 1)
-                        reader.RecordOverload(functions[pair.Key].First().name, pair.Value);
+            foreach (var overload in Overloads)
+                if (functions[overload.address].Count() == 1)
+                    reader.RecordOverload(functions[overload.address].First().name, overload.parameters);
 
-            Functions = Addresses.SelectMany(address => functions[address]).ToArray();
-            Names = Functions.Select(f => f.name).Distinct().ToArray();
+            return addresses.SelectMany(address => functions[address]).ToArray();
         }
     }
 }

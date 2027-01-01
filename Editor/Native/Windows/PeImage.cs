@@ -51,6 +51,25 @@ namespace CodegenLens.Editor
             return (address, size);
         }
 
+        public ulong? FunctionSize(string name, ulong address)
+        {
+            ulong? size = null;
+            foreach (var symbol in symbols.Functions(name))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                uint rva = symbol.SymbolRva;
+                if (rva == 0 || file.ImageBase + rva != address || symbol.SymbolName != name)
+                    continue;
+                if (size.HasValue)
+                    return null;
+                size = symbol.Length;
+                if (size == 0)
+                    return null;
+                ValidateRange(address, size.Value);
+            }
+            return size;
+        }
+
         public IEnumerable<(ulong address, ulong size, string name)> Functions(ISet<ulong> addresses)
         {
             foreach (var symbol in symbols.Functions(null))
@@ -65,11 +84,40 @@ namespace CodegenLens.Editor
                 if (size == 0 || name.Length == 0)
                     continue;
                 ulong address = file.Address(rva);
-                if (size > uint.MaxValue)
-                    throw new InvalidDataException("Invalid PDB function length.");
-                file.FileOffset(address, (long)size, true);
+                ValidateRange(address, size);
                 yield return (address, size, name);
             }
+        }
+
+        public bool HasSharedAddress(ISet<ulong> addresses)
+        {
+            var registration = new Il2CppCodeRegistration(this);
+            var seen = new HashSet<ulong>();
+            var modules = registration.Modules;
+            for (int i = 0; i < modules.Count; i++)
+                if (ContainsDuplicate(registration.ModuleMethods(modules.Read(i))))
+                    return true;
+            return ContainsDuplicate(registration.GenericMethods);
+
+            bool ContainsDuplicate(Il2CppPointerTable pointers)
+            {
+                for (int i = 0; i < pointers.Count; i++)
+                {
+                    if ((i & 1023) == 0)
+                        cancellation.ThrowIfCancellationRequested();
+                    ulong address = pointers.Read(i);
+                    if (addresses.Contains(address) && !seen.Add(address))
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        private void ValidateRange(ulong address, ulong size)
+        {
+            if (size > uint.MaxValue)
+                throw new InvalidDataException("Invalid PDB function length.");
+            file.FileOffset(address, (long)size, true);
         }
 
         public void ValidateFunction(ulong address) => file.FileOffset(address, 1, true);

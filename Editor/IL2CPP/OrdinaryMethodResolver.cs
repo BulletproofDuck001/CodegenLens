@@ -6,7 +6,6 @@ namespace CodegenLens.Editor
 {
     internal sealed class OrdinaryMethodResolver
     {
-        private const int MethodsOffset = 8;
         private const int PointerSize = 8;
 
         private readonly IRegistrationImage image;
@@ -19,7 +18,7 @@ namespace CodegenLens.Editor
             this.strippedModule = strippedModule;
             var registration = new Il2CppCodeRegistration(image);
             ulong module = FindModule(registration.Modules, strippedModule.Name);
-            methods = new Il2CppPointerTable(image, module + MethodsOffset);
+            methods = registration.ModuleMethods(module);
         }
 
         public ulong? Resolve(MethodDefinition strippedMethod, int? linkedSlot = null)
@@ -41,7 +40,7 @@ namespace CodegenLens.Editor
                 ulong module = modules.Read(i);
                 if (module == 0)
                     throw new InvalidDataException("Null IL2CPP code generation module.");
-                image.FileOffset(module, MethodsOffset + 2 * PointerSize);
+                image.FileOffset(module, 3 * PointerSize);
                 ulong moduleName = image.ReadPointer(module);
                 if (moduleName == 0)
                     throw new InvalidDataException("Missing IL2CPP module name.");
