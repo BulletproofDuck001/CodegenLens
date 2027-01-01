@@ -2,6 +2,8 @@
 
 Codegen Lens answers two questions. **Which functions did the build produce for this method?** Then, within a chosen function, **which lines did the compilers associate with this selection?** The first question uses method identities and native symbols. The second uses line information. A function can be available for inspection even when a particular line has no match.
 
+See [method lookup validation](validation.md) for the per-version coverage and timings on Android ARM64 and Windows x86-64.
+
 ## Where to find the scripts
 
 All scripts share the `CodegenLens.Editor` assembly. The folders under [Editor](../Editor) group them by responsibility.
