@@ -8,10 +8,18 @@ Inspect the C# source, generated IL2CPP C++ and native instructions of a method 
 
 ## Install
 
-Use **Unity 2020.3.49f1 or later** with Git installed. For a private repository, make sure your GitHub account has access and [configure Git authentication for Unity](https://docs.unity3d.com/6000.0/Documentation/Manual/upm-git.html) before installing.
+Use **Unity 2020.3.49f1 or later** with Git installed. No GitHub account is required.
 
 1. Open Unity's **Package Manager** and select **+ → Install package from git URL**. Older Editors call this **Add package from git URL**. See [Unity's Git installation guide](https://docs.unity3d.com/6000.0/Documentation/Manual/upm-ui-giturl.html) for the menu location.
-2. Paste the repository URL below and select **Install** or **Add**.
+2. Paste one of the following URLs and select **Install** or **Add**.
+
+   **Pinned release [v0.1.0](https://github.com/BulletproofDuck001/CodegenLens/releases/tag/v0.1.0) (recommended)**
+
+   ```text
+   https://github.com/BulletproofDuck001/CodegenLens.git#v0.1.0
+   ```
+
+   **Latest commit on `main`**
 
    ```text
    https://github.com/BulletproofDuck001/CodegenLens.git
@@ -23,7 +31,7 @@ Unity resolves Mono.Cecil and IMGUI automatically. Codegen Lens uses the Editor'
 
 ## Compatibility
 
-On each of the seven **Windows Editor** versions below, we installed Codegen Lens in a clean project using the GitHub URL in Unity Package Manager. All 163 Edit Mode tests passed on every version (1,141 test runs in total).
+On each of the seven **Windows Editor** versions below, we installed Codegen Lens in a clean project using the pinned v0.1.0 URL in Unity Package Manager. All 163 Edit Mode tests passed on every version (1,141 test runs in total).
 
 We also tested IL2CPP build discovery, method lookup and line selection headlessly on both targets. See the [per-version validation results](Documentation~/validation.md). The macOS and Linux Editors remain untested.
 
