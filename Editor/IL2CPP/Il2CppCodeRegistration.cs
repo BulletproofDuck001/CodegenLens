@@ -7,10 +7,10 @@ namespace CodegenLens.Editor
         private const int InvokerCountOffset = 40;
         private const int ModulesOffset = 120;
 
-        private readonly ElfImage image;
+        private readonly IRegistrationImage image;
         private readonly ulong address;
 
-        public Il2CppCodeRegistration(ElfImage image)
+        public Il2CppCodeRegistration(IRegistrationImage image)
         {
             this.image = image;
             address = image.DataSymbol("g_CodeRegistration", Size);

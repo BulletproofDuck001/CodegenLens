@@ -9,11 +9,11 @@ namespace CodegenLens.Editor
         private const int MethodsOffset = 8;
         private const int PointerSize = 8;
 
-        private readonly ElfImage image;
+        private readonly IRegistrationImage image;
         private readonly ModuleDefinition strippedModule;
         private readonly Il2CppPointerTable methods;
 
-        public OrdinaryMethodResolver(ElfImage image, ModuleDefinition strippedModule)
+        public OrdinaryMethodResolver(IRegistrationImage image, ModuleDefinition strippedModule)
         {
             this.image = image;
             this.strippedModule = strippedModule;

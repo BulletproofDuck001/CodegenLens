@@ -6,7 +6,7 @@ using System.Threading;
 
 namespace CodegenLens.Editor
 {
-    internal sealed class ElfImage : IDisposable
+    internal sealed class ElfImage : IRegistrationImage, IDisposable
     {
         private const int SymbolSize = 24;
         private const int RelocationSize = 24;
@@ -55,6 +55,13 @@ namespace CodegenLens.Editor
 
         public long FileOffset(ulong address, long size, bool requireCode = false) =>
             library.FileOffset(address, size, requireCode);
+
+        public void ValidateFunction(ulong address)
+        {
+            if (address % 4 != 0)
+                throw new InvalidDataException($"Unaligned ARM64 function address 0x{address:x}.");
+            FileOffset(address, 4, requireCode: true);
+        }
 
         public int ReadInt32(ulong address) => library.Data.ReadInt32(FileOffset(address, 4));
 

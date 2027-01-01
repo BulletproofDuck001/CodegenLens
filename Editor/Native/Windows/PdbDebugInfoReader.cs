@@ -48,7 +48,8 @@ namespace CodegenLens.Editor
                     {
                         uint rva = symbol.SymbolRva;
                         uint length = checked((uint)symbol.Length);
-                        if (symbol.SymbolName != name || rva == 0 || length == 0)
+                        if (symbol.SymbolName != name || rva == 0 || length == 0 ||
+                            !binary.MatchesRegistration(name, rva))
                             continue;
                         var copy = new NativeCopy(body, false, null);
                         ulong start = binary.ImageBase + rva;

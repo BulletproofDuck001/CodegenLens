@@ -6,11 +6,11 @@ namespace CodegenLens.Editor
     {
         private const int PointerSize = 8;
 
-        private readonly ElfImage image;
+        private readonly IRegistrationImage image;
         private readonly ulong start;
         public readonly int Count;
 
-        public Il2CppPointerTable(ElfImage image, ulong countField)
+        public Il2CppPointerTable(IRegistrationImage image, ulong countField)
         {
             this.image = image;
             Count = image.ReadInt32(countField);
@@ -33,9 +33,7 @@ namespace CodegenLens.Editor
             ulong address = Read(slot);
             if (address == 0)
                 return null;
-            if (address % 4 != 0)
-                throw new InvalidDataException($"Unaligned ARM64 function address 0x{address:x}.");
-            image.FileOffset(address, 4, requireCode: true);
+            image.ValidateFunction(address);
             return address;
         }
     }

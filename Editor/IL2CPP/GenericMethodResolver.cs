@@ -15,7 +15,7 @@ namespace CodegenLens.Editor
         private readonly int instanceCount;
         private readonly int invokerCount;
 
-        public GenericMethodResolver(ElfImage image, Il2CppMetadata metadata)
+        public GenericMethodResolver(IRegistrationImage image, Il2CppMetadata metadata)
         {
             this.metadata = metadata;
             var code = new Il2CppCodeRegistration(image);

@@ -14,6 +14,8 @@ namespace CodegenLens.Editor
         public override string DebugFormat => "native PDB";
         public override InstructionGuide CreateGuide(SourceMethod method) => new X64Guide(method);
 
+        public override IBinaryMethodResolver CreateMethodResolver() => new PeCppResolver();
+
         public override BuildLayout LocateBuild(string project)
         {
             const string dll = "GameAssembly.dll";
@@ -36,7 +38,7 @@ namespace CodegenLens.Editor
         public override NativeMethodReader CreateNativeReader(BuildLayout build, SourceMethod[] bodies,
             Il2CppMethodReader inlineReader = null)
         {
-            var binary = new PeBinaryReader(build);
+            var binary = new PeBinaryReader(build, inlineReader?.Resolver as PeCppResolver);
             return new NativeMethodReader(bodies, binary, new PdbDebugInfoReader(binary, inlineReader),
                 new X64Disassembler(binary));
         }

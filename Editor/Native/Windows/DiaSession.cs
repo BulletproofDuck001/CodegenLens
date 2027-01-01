@@ -71,9 +71,11 @@ namespace CodegenLens.Editor
             module = IntPtr.Zero;
         }
 
-        public IEnumerable<Handle> Functions(string name)
+        public IEnumerable<Handle> Functions(string name) => Symbols(name, 5);
+
+        public IEnumerable<Handle> Symbols(string name, int tag)
         {
-            Check(session.Call<FindChildren>(8)(session.Pointer, global.Pointer, 5, name, 1, out var items));
+            Check(session.Call<FindChildren>(8)(session.Pointer, global.Pointer, tag, name, 1, out var items));
             return Enumerate(items);
         }
 

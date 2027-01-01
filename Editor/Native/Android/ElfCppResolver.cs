@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using Mono.Cecil;
 
@@ -26,59 +25,29 @@ namespace CodegenLens.Editor
             var build = reader.Build;
             build.RequireNativeFiles("Android ARM64");
             using var image = new ElfImage(build.Library, build.Symbols, cancellation);
-            if (method.HasGenericParameters || method.DeclaringType.HasGenericParameters)
-            {
-                if (!File.Exists(build.Metadata))
-                    throw new FileNotFoundException("Generic registration needs global-metadata.dat from this build.");
-
-                using var metadata = new Il2CppMetadata(build.Metadata);
-                var resolver = new GenericMethodResolver(image, metadata);
-                var addresses = resolver.Resolve(method, cancellation).Select(row => row.address);
-                return Resolve(image, addresses, reader, metadata.FindDefinition(method), cancellation);
-            }
-
-            var ordinary = new OrdinaryMethodResolver(image, method.Module);
-            var overloads = new Dictionary<ulong, int>();
-            foreach (var sibling in method.DeclaringType.Methods)
-            {
-                if (sibling == method || sibling.Name != method.Name || sibling.HasGenericParameters)
-                    continue;
-                var address = ordinary.Resolve(sibling);
-                if (address.HasValue)
-                    overloads[address.Value] = sibling.Parameters.Count;
-            }
-            return Resolve(image, new[] { ordinary.Resolve(method) }, reader, null, cancellation, overloads);
+            var methods = RegisteredMethods.Read(image, reader, method, cancellation);
+            return ReadBodies(image, reader, methods, cancellation);
         }
 
         internal SourceMethod[] Resolve(ElfImage image, IEnumerable<ulong?> addresses, Il2CppMethodReader reader,
-            int? definition = null, CancellationToken cancellation = default, Dictionary<ulong, int> overloads = null)
+            int? definition = null, CancellationToken cancellation = default)
         {
             cancellation.ThrowIfCancellationRequested();
-            var targets = addresses.Select(address => address.GetValueOrDefault())
-                .Where(address => address != 0).Distinct().ToArray();
-            if (targets.Length == 0)
+            return ReadBodies(image, reader, new RegisteredMethods(image, reader, addresses, definition), cancellation);
+        }
+
+        private SourceMethod[] ReadBodies(ElfImage image, Il2CppMethodReader reader, RegisteredMethods methods,
+            CancellationToken cancellation)
+        {
+            if (methods.Names.Length == 0)
                 return Array.Empty<SourceMethod>();
 
-            var requested = new HashSet<ulong>(targets);
-            if (overloads != null)
-                requested.UnionWith(overloads.Keys);
-            var functions = image.Functions(requested).ToLookup(f => f.address);
-            if (overloads != null)
-                foreach (var pair in overloads)
-                    foreach (var function in functions[pair.Key])
-                        reader.RecordOverload(function.name, pair.Value);
-
-            var selected = targets.SelectMany(address => functions[address]).ToArray();
-            var symbols = selected.Select(f => f.name).Distinct().ToArray();
-            if (symbols.Length == 0)
-                return Array.Empty<SourceMethod>();
-
-            var units = FindUnits(Tools, reader.Build.Symbols, targets, cancellation);
-            var bodies = reader.ReadBySymbols(symbols, units, definition, cancellation);
+            var units = FindUnits(Tools, reader.Build.Symbols, methods.Addresses, cancellation);
+            var bodies = reader.ReadBySymbols(methods.Names, units, methods.Definition, cancellation);
             if (bodies.Length > 0)
             {
                 BuildId = image.BuildId;
-                Functions = selected;
+                Functions = methods.Functions;
             }
             return bodies;
         }

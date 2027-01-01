@@ -78,6 +78,29 @@ namespace CodegenLens.Editor.Tests
         }
 
         [Test]
+        public void SharedAddressesRequireTheSelectedDefinitionEvenWhenTheFileHintIsWrong()
+        {
+            Write("Hint.cpp", Body("other", 12) + Body("unknown").Replace("// Method Definition Index: 42", ""));
+            Write("Example.cpp", Body("run") + Body("alias"));
+            var names = new[] { "unknown", "other", "run", "alias" };
+            var hints = new HashSet<string> { "Hint.cpp" };
+
+            var bodies = reader.ReadBySymbols(names, hints, 42, default, 2);
+
+            Assert.That(bodies.Select(b => b.Identifier), Is.EqualTo(new[] { "run", "alias" }));
+        }
+
+        [TestCase(1)]
+        [TestCase(3)]
+        public void RejectsAmbiguousOrIncompleteSharedFunctions(int slots)
+        {
+            Write("Example.cpp", Body("run") + Body("alias") + Body("other", 40));
+
+            Assert.Throws<InvalidDataException>(() => reader.ReadBySymbols(
+                new[] { "run", "alias", "other" }, new HashSet<string>(), 42, default, slots));
+        }
+
+        [Test]
         public void KeepsAnInlineBodyInAnotherHintedUnit()
         {
             Write("Main.cpp", Body("run") + Body("alias"));
