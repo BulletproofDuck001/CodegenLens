@@ -223,6 +223,60 @@ namespace CodegenLens.Editor
             return null;
         }
 
+        internal SourceMethod[] ReadBySymbols(string[] symbols, ISet<string> units, int? definition,
+            CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var remaining = new HashSet<string>(symbols, StringComparer.Ordinal);
+            var targets = new HashSet<string>(remaining, StringComparer.Ordinal);
+            targets.UnionWith(symbols.Select(InlineSymbol));
+            var bodies = new List<SourceMethod>();
+
+            bool MatchesDefinition(string comment, SourceMethod _) =>
+                !definition.HasValue || !comment.StartsWith(IndexPrefix, StringComparison.Ordinal) ||
+                comment == IndexPrefix + definition.Value;
+
+            int Priority(string path)
+            {
+                string name = Path.GetFileName(path);
+                if (units.Contains(name))
+                    return 0;
+                if (name == Source.AssemblyName + ".cpp" ||
+                    name.StartsWith(Source.AssemblyName + "__", StringComparison.Ordinal))
+                    return 1;
+                return name.StartsWith("Generic", StringComparison.Ordinal) ? 2 : 3;
+            }
+
+            foreach (string path in Directory.EnumerateFiles(Build.Cpp, "*.cpp").OrderBy(Priority))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (remaining.Count == 0 && !units.Contains(Path.GetFileName(path)))
+                    break;
+                foreach (var body in FindBodies(new[] { path }, targets, null, cancellation, MatchesDefinition))
+                {
+                    remaining.Remove(body.Identifier);
+                    bodies.Add(body);
+                }
+            }
+
+            var byName = bodies.ToLookup(body => body.Identifier);
+            return symbols.SelectMany(symbol => byName[symbol].Concat(byName[InlineSymbol(symbol)]))
+                .Distinct().ToArray();
+        }
+
+        private static string DefinitionComment(string[] lines, int header)
+        {
+            for (int i = header - 1; i >= 0; i--)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal) ||
+                    line == "IL2CPP_DISABLE_OPTIMIZATIONS")
+                    continue;
+                return line;
+            }
+            return "";
+        }
+
         private static string FunctionName(string line)
         {
             int paren = line.IndexOf('(');
@@ -239,12 +293,16 @@ namespace CodegenLens.Editor
                 if (symbols.Count == 0) yield break;
                 cancellation.ThrowIfCancellationRequested();
                 string text = File.ReadAllText(file);
-                if (!text.Contains(prefix))
+                if (prefix != null && !text.Contains(prefix))
+                    continue;
+                if (prefix == null && symbols.Count <= 2 && !symbols.Any(text.Contains))
                     continue;
                 var lines = text.Split('\n');
                 for (int i = 0; i + 1 < lines.Length; i++)
                 {
-                    if (!lines[i].StartsWith("IL2CPP_", StringComparison.Ordinal) || !lines[i].Contains(prefix) ||
+                    if ((i & 1023) == 0)
+                        cancellation.ThrowIfCancellationRequested();
+                    if (!lines[i].StartsWith("IL2CPP_", StringComparison.Ordinal) ||
                         lines[i + 1].TrimEnd() != "{")
                         continue;
                     string symbol = FunctionName(lines[i]);
@@ -253,18 +311,22 @@ namespace CodegenLens.Editor
                     int end = Array.FindIndex(lines, i + 2, line => line.TrimEnd() == "}");
                     if (end < 0)
                         throw new InvalidDataException("The generated C++ function is incomplete.");
-                    symbols.Remove(symbol);
                     string fileName = Path.GetFileName(file);
                     string label = fileName;
-                    if (symbol == prefix + InlineSuffix)
+                    if (prefix == null)
+                        label += "   " + Regex.Replace(symbol, @"_[tm][A-F0-9]{40}", "");
+                    else if (symbol == prefix + InlineSuffix)
                         label += "   (inline)";
                     else if (symbol != prefix)
                         label += "   " + Regex.Replace(symbol.Substring(prefix.Length), @"_[tm][A-F0-9]{40}(?:_[gf]shared)?", "");
                     var body = new SourceMethod(label, i + 1, string.Join("\n", lines, i, end - i + 1), symbol,
                         cppFileName: fileName);
                     UnitySourceMap.Apply(Source, sourceMethod, body);
-                    if (accept == null || accept(i > 0 ? lines[i - 1].Trim() : "", body))
+                    if (accept == null || accept(DefinitionComment(lines, i), body))
+                    {
+                        symbols.Remove(symbol);
                         yield return body;
+                    }
                     i = end;
                 }
             }

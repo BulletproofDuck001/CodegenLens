@@ -171,6 +171,26 @@ var matches = resolver.Resolve(strippedMethod, cancellation).ToArray();
 
 An empty result means there are no registrations for that definition. A registration with a null `address` has no function in its slot. Different specifications can share the same address, so keep the registrations separate. To look up symbol names and sizes, pass the set of non-null addresses to `ElfImage.Functions` in one call. Type and method argument indexes remain numeric.
 
+#### Finding generated C++ by native address
+
+[ElfCppResolver.Resolve](../Editor/Native/Android/ElfCppResolver.cs) accepts addresses from either binary resolver. The Editor window still uses the lookup in section 3.
+
+```csharp
+var reader = new Il2CppMethodReader(file, project, sourceMethod, CodegenTarget.Android);
+var addresses = matches.Select(match => match.address);
+var bodies = ElfCppResolver.Resolve(image, addresses, reader, tools,
+    metadata.FindDefinition(strippedMethod), cancellation);
+```
+
+For an ordinary method, pass `new[] { address }` and omit the optional definition index if metadata is unavailable.
+
+1. Look up the distinct nonzero addresses in one `ElfImage.Functions` scan. Keep every symbol at a shared address. The original registrations remain available to the caller.
+2. Ask the NDK's `llvm-addr2line` for the C++ filenames at those addresses, including inline frames. A line can point to a brace or an instruction inside a method, so it only helps choose which files to open first.
+3. [ReadBySymbols](../Editor/IL2CPP/Il2CppMethodReader.cs) searches the build's generated `.cpp` files for each exact function name and its optional `_inline` body. It skips declarations and rejects conflicting method definition indexes when the caller supplies an index. If the file hints are absent or incomplete, it searches the assembly files, generic files and then the other generated files until all primary symbols are found. This fallback can read much more data.
+4. Each result keeps its symbol, filename, signature line and full body. `UnitySourceMap.Apply` supplies the C# links where Unity emitted matching markers. Other inline bodies can still be read from the caller's file using `ReadInlineBody`.
+
+The lookup needs the ELF symbol table and generated C++ files. Missing DWARF lines or unavailable NDK tools only affect the file search. A null pointer or an address without a matching function symbol supplies no C++ candidate.
+
 ### Windows x86-64
 
 | File | Responsibility |
