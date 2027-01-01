@@ -105,6 +105,17 @@ The managed PDB identifies the method and document. [UnitySourceMap.cs](../Edito
 | [DwarfDebugInfoReader.cs](../Editor/Native/Android/DwarfDebugInfoReader.cs) | Reads functions, inline parents and address intervals with `llvm-dwarfdump`. Uses `llvm-addr2line` in batches and accepts lines from the selected function's frame, C++ file and body range. |
 | [Arm64Disassembler.cs](../Editor/Native/Android/Arm64Disassembler.cs) | Uses `llvm-objdump` on the player library. Checks four-byte alignment and verifies that decoding reaches the end of each requested range. |
 
+#### Reading an Android ELF image directly
+
+The Editor still uses `ElfBinaryReader` and the NDK tools above. The following classes expose a separate, read-only path for inspecting a matching pair of Android ARM64 files.
+
+1. [ElfImage.cs](../Editor/Native/Android/ElfImage.cs) opens `libil2cpp.so` and `libil2cpp.dbg.so` and checks their GNU build IDs. Keep the image open while enumerating symbols and dispose it after the lookup.
+2. [ElfFile.cs](../Editor/Native/Android/ElfFile.cs) maps each file read-only. Section headers locate the symbol, string and relocation tables. Program headers describe how each loadable segment maps to the file. Within a segment, `file offset = segment file offset + (address − segment virtual address)`. Reads must fit in the bytes stored on disk.
+3. `DataSymbol` searches the debug file’s `.symtab` and follows its link to the string table. `Functions` accepts a symbol name or a set of virtual addresses. It returns all matching names and sizes, including aliases at a shared address.
+4. `ReadPointer` looks up the pointer’s storage address in the library’s `.rela.dyn`. A zero word on disk can have a relocation. For `R_AARCH64_RELATIVE`, the relocation’s addend gives the target virtual address before the runtime load bias. A zero word without a relocation represents a null pointer.
+
+The reader requires sorted leading ARM64 relative relocations. It rejects packed tables, unsupported relocation types at a requested slot and nonzero pointer words without a relocation. [ElfImageTests.cs](../Tests/Editor/ElfImageTests.cs) constructs small ELF fixtures that exercise these cases without a player build.
+
 ### Windows x86-64
 
 | File | Responsibility |
