@@ -33,8 +33,10 @@ namespace CodegenLens.Editor
         public readonly string Stripped;
         public readonly string Library;
         public readonly string Symbols;
+        public readonly string Metadata;
 
-        public BuildLayout(string root, string cpp, string player, string stripped, string library, string symbols)
+        public BuildLayout(string root, string cpp, string player, string stripped, string library, string symbols,
+            string metadata = null)
         {
             Root = root;
             Cpp = cpp;
@@ -42,10 +44,11 @@ namespace CodegenLens.Editor
             Stripped = stripped;
             Library = library;
             Symbols = symbols;
+            Metadata = metadata;
         }
 
         public static BuildLayout FromBee(string project, string platform, string architecture,
-            string library, string symbols)
+            string library, string symbols, string dataFolder)
         {
             string bee = Path.Combine(project, "Library", "Bee");
             string artifacts = Path.Combine(bee, "artifacts", platform);
@@ -56,7 +59,8 @@ namespace CodegenLens.Editor
             string specific = Path.Combine(stripped, architecture);
             return new BuildLayout(project, Path.Combine(output, "cpp"),
                 Directory.Exists(player) ? player : null, Directory.Exists(specific) ? specific : stripped,
-                Path.Combine(native, library), Path.Combine(native, symbols));
+                Path.Combine(native, library), Path.Combine(native, symbols),
+                Path.Combine(output, dataFolder, "Metadata", "global-metadata.dat"));
         }
 
         public bool MissingSourceMapFile =>

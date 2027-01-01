@@ -13,7 +13,8 @@ namespace CodegenLens.Editor
         public override BuildLayout LocateBuild(string project)
         {
             var build = BuildLayout.FromBee(project, "Android", "arm64",
-                "arm64-v8a/libil2cpp.so", "arm64-v8a/libil2cpp.dbg.so");
+                "arm64-v8a/libil2cpp.so", "arm64-v8a/libil2cpp.dbg.so",
+                Path.Combine("build", "arm64-v8a", "Data"));
             string legacy = Path.Combine(project, "Library", "Il2cppBuildCache/Android/arm64-v8a");
             string cpp = Path.Combine(legacy, "il2cppOutput");
             if (Directory.Exists(build.Cpp) || !Directory.Exists(cpp))

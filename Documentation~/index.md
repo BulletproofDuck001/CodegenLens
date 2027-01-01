@@ -85,6 +85,29 @@ If no instructions light up, check the pane headers. Unity may have omitted a so
 
 The managed PDB identifies the method and document. [UnitySourceMap.cs](../Editor/IL2CPP/UnitySourceMap.cs) supplies the C# to C++ line associations. `Apply` collects consecutive `//<source_info:path:line>` markers for the selected file and method, then associates them with following code until another group starts. Blank lines, comments, braces, preprocessor lines and IL labels do not receive links. Missing markers leave the C# link unavailable.
 
+### Reading IL2CPP metadata
+
+[Il2CppMetadata.cs](../Editor/IL2CPP/Il2CppMetadata.cs) reads Unity 6.7 metadata version 112 through a read-only memory map. The Editor window still uses the C++ lookup described above. Opening the window does not require the metadata file.
+
+`BuildLayout.Metadata` gives the expected Bee path relative to the target's `il2cppOutput` directory.
+
+| Target | Metadata file |
+| --- | --- |
+| Android ARM64 | `build/arm64-v8a/Data/Metadata/global-metadata.dat` |
+| Windows x86-64 | `data/Metadata/global-metadata.dat` |
+
+`FindDefinition` matches the stripped DLL name to an image in the metadata file. Each image records where its methods begin in the build-wide method table. Add the method's zero-based slot to that starting index to obtain its global definition index. The reader checks the image bounds, declaring type row, namespace, type name and method name against the stripped DLL. Use metadata from the same build because the starting indexes can change between builds.
+
+`ReadRegistrations` streams [GenericRegistration](../Editor/IL2CPP/GenericRegistration.cs) records. Unity encodes indexes in one, two or four bytes. The caller supplies three counts from the same build to determine the widths of indexes into the native tables.
+
+| Argument | Native field |
+| --- | --- |
+| `instanceCount` | `Il2CppMetadataRegistration.genericInstsCount` |
+| `pointerCount` | `Il2CppCodeRegistration.genericMethodPointersCount` |
+| `invokerCount` | `Il2CppCodeRegistration.invokerPointersCount` |
+
+A specification identifies a method definition and the argument lists for its declaring type, the method itself or both. `TypeArguments` and `MethodArguments` are indexes into Unity's generic instance table. A registration connects that specification to a generic method pointer **slot**. Several specifications can share one slot. The reader preserves each registration and any invoker or adjustor thunk index. Converting a slot into a native address requires the matching native pointer table.
+
 ## 4. Read the native code
 
 [NativeReaders.cs](../Editor/Native/NativeReaders.cs) defines three responsibilities. `IBinaryReader` checks the binary and reports available symbols. `IDebugInfoReader` finds locations and maps addresses to C++ lines. `IDisassembler` decodes a range of bytes into address and instruction pairs.

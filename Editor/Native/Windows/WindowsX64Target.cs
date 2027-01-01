@@ -18,7 +18,7 @@ namespace CodegenLens.Editor
         {
             const string dll = "GameAssembly.dll";
             const string pdb = "GameAssembly.pdb";
-            var bee = BuildLayout.FromBee(project, "WinPlayerBuildProgram", "x64", dll, pdb);
+            var bee = BuildLayout.FromBee(project, "WinPlayerBuildProgram", "x64", dll, pdb, "data");
             if (Directory.Exists(bee.Cpp))
                 return bee;
 
