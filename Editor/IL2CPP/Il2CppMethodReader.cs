@@ -24,6 +24,7 @@ namespace CodegenLens.Editor
         private readonly SourceMethod sourceMethod;
         private readonly Dictionary<string, int> overloads = new Dictionary<string, int>();
         public int ParameterCount { get; private set; }
+        internal int? LinkedSlot { get; private set; }
         public IBinaryMethodResolver Resolver { get; }
         public string LookupInfo { get; private set; }
 
@@ -106,6 +107,15 @@ namespace CodegenLens.Editor
             using var strippedModule = player == stripped ? null : ModuleDefinition.ReadModule(stripped);
             var strippedMethod = ManagedMethodResolver.FindStrippedMethod(playerMethod, strippedModule ?? playerModule);
 
+            LinkedSlot = null;
+            if (Build.RequiresLinkedSlot)
+            {
+                if (!File.Exists(Build.Metadata))
+                    throw new InvalidDataException("Unity 2020.3 needs global-metadata.dat to identify the linked method slot. Rebuild this player.");
+                using var metadata = new Il2CppMetadata(Build.Metadata);
+                LinkedSlot = metadata.LinkedSlot(strippedMethod);
+            }
+
             LookupInfo = null;
             if (Resolver != null)
             {
@@ -161,7 +171,7 @@ namespace CodegenLens.Editor
             return bodies;
         }
 
-        private static IEnumerable<(int slot, string pointer)> MethodPointers(string path)
+        private static IEnumerable<(int slot, string pointer)> MethodPointers(string path, bool generic = false)
         {
             int slot = 0;
             bool inTable = false;
@@ -169,7 +179,9 @@ namespace CodegenLens.Editor
             {
                 if (!inTable)
                 {
-                    inTable = line.Contains("Il2CppMethodPointer s_methodPointers[");
+                    inTable = generic
+                        ? line.Contains("g_Il2CppGenericMethodPointers[") && line.Contains("=")
+                        : line.Contains("Il2CppMethodPointer s_methodPointers[");
                     continue;
                 }
                 string entry = line.Trim();
@@ -177,17 +189,47 @@ namespace CodegenLens.Editor
                     continue;
                 if (entry.StartsWith("}", StringComparison.Ordinal))
                     break;
+                if (generic)
+                {
+                    int comment = entry.IndexOf("/*", StringComparison.Ordinal);
+                    if (comment >= 0)
+                        entry = entry.Substring(0, comment);
+                    entry = entry.Substring(entry.LastIndexOf('&') + 1).Trim();
+                }
                 yield return (slot++, entry.TrimEnd(','));
             }
+        }
+
+        internal string[] ReadSharedSymbols(RegisteredMethods methods, CancellationToken cancellation)
+        {
+            bool generic = methods.Definition.HasValue;
+            string table = Path.Combine(Build.Cpp, generic ? "Il2CppGenericMethodPointerTable.c" :
+                Source.AssemblyName + "_CodeGen.c");
+            if (generic && !File.Exists(table))
+                table = Path.ChangeExtension(table, ".cpp");
+            var entries = methods.NativeSlots.ToDictionary(entry => entry.slot, entry => entry.address);
+            var names = new List<string>();
+            foreach (var (slot, name) in MethodPointers(table, generic))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (!entries.TryGetValue(slot, out ulong address))
+                    continue;
+                if (!methods.Functions.Any(f => f.address == address && f.name == name))
+                    throw new InvalidDataException("The generated pointer table disagrees with native symbols.");
+                names.Add(name);
+                if (names.Count == entries.Count)
+                    return names.ToArray();
+            }
+            throw new InvalidDataException("Missing registered slots in the generated pointer table.");
         }
 
         private string ReadPointer(string path, MethodDefinition method)
         {
             var siblings = method.DeclaringType.Methods;
-            int firstSlot = ManagedMethodResolver.MethodSlot(siblings[0]);
-            int selectedSlot = ManagedMethodResolver.MethodSlot(method);
+            int firstSlot = LinkedSlot ?? ManagedMethodResolver.MethodSlot(siblings[0]);
+            int selectedSlot = LinkedSlot ?? ManagedMethodResolver.MethodSlot(method);
             string symbol = null;
-            foreach (var (slot, pointer) in MethodPointers(path).Skip(firstSlot).Take(siblings.Count))
+            foreach (var (slot, pointer) in MethodPointers(path).Skip(firstSlot).Take(LinkedSlot.HasValue ? 1 : siblings.Count))
             {
                 var sibling = siblings[slot - firstSlot];
                 if (slot == selectedSlot)

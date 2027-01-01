@@ -108,7 +108,7 @@ namespace CodegenLens.Editor.Tests
         [Test]
         public void UnsupportedRegistrationLayoutKeepsTheGeneratedAndNativeReadersWorking()
         {
-            WriteInt(build.Symbols, Symbols + 5 * 24 + 16, 120);
+            WriteInt(build.Symbols, Symbols + 5 * 24 + 16, 128);
             File.WriteAllText(Path.Combine(build.Cpp, "Example_CodeGen.c"),
                 "static Il2CppMethodPointer s_methodPointers[1] =\n{\nrun,\n};\n");
 

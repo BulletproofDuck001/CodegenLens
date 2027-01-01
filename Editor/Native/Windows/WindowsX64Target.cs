@@ -32,7 +32,7 @@ namespace CodegenLens.Editor
 #endif
             string managed = Path.Combine(project, "Library", "PlayerDataCache", "Win64", "Data", "Managed");
             string native = Path.Combine(cache, "Native");
-            return new BuildLayout(project, cpp, null, managed, Path.Combine(native, dll), Path.Combine(native, pdb));
+            return BuildLayout.FromLegacyCache(project, cpp, managed, native, dll, pdb);
         }
 
         public override NativeMethodReader CreateNativeReader(BuildLayout build, SourceMethod[] bodies,

@@ -67,26 +67,27 @@ namespace CodegenLens.Editor
 
         public string ReadString(ulong address) => library.ReadString(address);
 
-        public ulong DataSymbol(string name, ulong? expectedSize = null)
+        public (ulong address, ulong size) DataSymbolInfo(string name)
         {
             if (string.IsNullOrEmpty(name))
                 throw new ArgumentException("Expected an ELF data symbol name.", nameof(name));
 
             byte[] bytes = Encoding.UTF8.GetBytes(name);
             ulong? match = null;
+            ulong size = 0;
             foreach (long row in SymbolRows(ObjectSymbol))
             {
                 if (!debug.MatchesString(strings, debug.Data.ReadUInt32(row), bytes))
                     continue;
 
-                if (expectedSize.HasValue && debug.Data.ReadUInt64(row + 16) != expectedSize.Value)
-                    throw new NotSupportedException($"Unexpected ELF size for {name}. Check the IL2CPP layout.");
+                ulong length = debug.Data.ReadUInt64(row + 16);
                 ulong address = debug.Data.ReadUInt64(row + 8);
-                if (match.HasValue && match.Value != address)
+                if (match.HasValue && (match.Value != address || size != length))
                     throw new InvalidDataException($"Ambiguous ELF data symbol {name}.");
                 match = address;
+                size = length;
             }
-            return match ?? throw new InvalidDataException($"Missing ELF data symbol {name}.");
+            return (match ?? throw new InvalidDataException($"Missing ELF data symbol {name}."), size);
         }
 
         public IEnumerable<(ulong address, ulong size, string name)> Functions(ISet<ulong> addresses) =>

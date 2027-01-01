@@ -69,7 +69,7 @@ namespace CodegenLens.Editor.Tests
         [Test]
         public void RejectsAnUnknownRegistrationLayout()
         {
-            WriteInt(debug, Symbols + 5 * 24 + 16, 120);
+            WriteInt(debug, Symbols + 5 * 24 + 16, 128);
             using var image = new ElfImage(library, debug);
             using var module = ModuleDefinition.CreateModule("Example.dll", ModuleKind.Dll);
             Assert.Throws<NotSupportedException>(() => new OrdinaryMethodResolver(image, module));

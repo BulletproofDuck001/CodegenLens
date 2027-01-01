@@ -36,9 +36,10 @@ namespace CodegenLens.Editor
         public readonly string Library;
         public readonly string Symbols;
         public readonly string Metadata;
+        public readonly bool RequiresLinkedSlot;
 
         public BuildLayout(string root, string cpp, string player, string stripped, string library, string symbols,
-            string metadata = null)
+            string metadata = null, bool requiresLinkedSlot = false)
         {
             Root = root;
             Cpp = cpp;
@@ -47,6 +48,18 @@ namespace CodegenLens.Editor
             Library = library;
             Symbols = symbols;
             Metadata = metadata;
+            RequiresLinkedSlot = requiresLinkedSlot;
+        }
+
+        public static BuildLayout FromLegacyCache(string project, string cpp, string managed, string native,
+            string library, string symbols)
+        {
+            string relative = Path.Combine("Data", "Metadata", "global-metadata.dat");
+            string metadata = Path.Combine(cpp, relative);
+            if (!File.Exists(metadata))
+                metadata = Path.Combine(native, relative);
+            return new BuildLayout(project, cpp, null, managed, Path.Combine(native, library),
+                Path.Combine(native, symbols), metadata, requiresLinkedSlot: true);
         }
 
         public static BuildLayout FromBee(string project, string platform, string architecture,

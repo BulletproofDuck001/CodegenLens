@@ -52,17 +52,27 @@ namespace CodegenLens.Editor
                     throw new InvalidDataException("The native PDB is missing registered function symbols.");
 
                 bool shared = groups.Any(group => group.Select(f => f.name).Distinct().Skip(1).Any());
+                string[] names = methods.Names;
                 int? definition = methods.Definition;
+                bool usePointerTable = methods.Definition.HasValue && methods.NativeSlots != null;
                 if (shared && !definition.HasValue)
                 {
                     if (!File.Exists(build.Metadata))
                         throw new FileNotFoundException("Shared native addresses require global-metadata.dat from this build.");
                     using var metadata = new Il2CppMetadata(build.Metadata);
-                    definition = metadata.FindDefinition(method);
+                    usePointerTable = metadata.UsesNativeTables;
+                    if (!usePointerTable)
+                        definition = metadata.FindDefinition(method);
+                }
+
+                if (shared && usePointerTable)
+                {
+                    names = reader.ReadSharedSymbols(methods, cancellation);
+                    definition = null;
                 }
 
                 var units = FindUnits(symbols, file.ImageBase, groups, cancellation);
-                var bodies = reader.ReadBySymbols(methods.Names, units, definition, cancellation,
+                var bodies = reader.ReadBySymbols(names, units, definition, cancellation,
                     shared ? methods.SlotCount : (int?)null);
                 if (shared)
                     bodies = bodies.OrderBy(b => b.CppFileName, StringComparer.Ordinal).ThenBy(b => b.FirstLine).ToArray();

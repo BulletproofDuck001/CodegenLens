@@ -22,14 +22,14 @@ namespace CodegenLens.Editor
             methods = new Il2CppPointerTable(image, module + MethodsOffset);
         }
 
-        public ulong? Resolve(MethodDefinition strippedMethod)
+        public ulong? Resolve(MethodDefinition strippedMethod, int? linkedSlot = null)
         {
             if (strippedMethod.Module != strippedModule)
                 throw new ArgumentException("The method belongs to a different module.", nameof(strippedMethod));
             if (strippedMethod.HasGenericParameters || strippedMethod.DeclaringType.HasGenericParameters)
                 throw new NotSupportedException("Generic methods and methods on generic types require generic registration.");
 
-            int slot = ManagedMethodResolver.MethodSlot(strippedMethod);
+            int slot = linkedSlot ?? ManagedMethodResolver.MethodSlot(strippedMethod);
             return methods.ReadFunction(slot);
         }
 

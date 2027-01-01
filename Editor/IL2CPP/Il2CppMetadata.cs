@@ -8,9 +8,12 @@ using Mono.Cecil;
 
 namespace CodegenLens.Editor
 {
-    internal sealed class Il2CppMetadata : IDisposable
+    internal sealed partial class Il2CppMetadata : IDisposable
     {
-        private const int Version = 112;
+        private const int CurrentVersion = 112;
+        public readonly int Version;
+        public bool UsesNativeTables => Version != CurrentVersion;
+        public int MethodCount => Methods.Count;
         private const int SectionCount = 45;
         private const int SectionSize = 12;
         private const int HeaderSize = 8 + SectionCount * SectionSize;
@@ -52,6 +55,18 @@ namespace CodegenLens.Editor
             data = mapping.CreateViewAccessor(0, stream.Length, MemoryMappedFileAccess.Read);
             try
             {
+                if (!BitConverter.IsLittleEndian || data.ReadUInt32(0) != 0xFAB11BAF)
+                    throw new InvalidDataException("Invalid IL2CPP metadata signature.");
+                Version = data.ReadInt32(4);
+                if (UsesNativeTables)
+                {
+                    typeWidth = ReadLegacyHeader(stream.Length);
+                    var legacyImages = sections[(int)Section.Images];
+                    images = new (string, int, int, int)[legacyImages.Count];
+                    ReadImages(legacyImages);
+                    return;
+                }
+
                 ReadHeader(stream.Length);
                 typeWidth = Width(Types.Count);
                 methodWidth = Width(Methods.Count);
@@ -75,11 +90,6 @@ namespace CodegenLens.Editor
 
         private void ReadHeader(long length)
         {
-            if (!BitConverter.IsLittleEndian || data.ReadUInt32(0) != 0xFAB11BAF)
-                throw new InvalidDataException("Invalid IL2CPP metadata signature.");
-            int version = data.ReadInt32(4);
-            if (version != Version)
-                throw new NotSupportedException($"Unsupported IL2CPP metadata version {version}. Expected {Version}.");
             if (length < HeaderSize || data.ReadInt32(8) != HeaderSize)
                 throw new InvalidDataException("Invalid IL2CPP metadata header size.");
 
@@ -109,7 +119,8 @@ namespace CodegenLens.Editor
                 string name = Name(row);
                 int firstType = ReadIndex(row + 8, typeWidth);
                 int typeCount = data.ReadInt32(row + 8 + typeWidth);
-                int firstMethod = ReadIndex(row + table.Stride - methodWidth, methodWidth);
+                int firstMethod = UsesNativeTables ? FirstMethod(firstType) :
+                    ReadIndex(row + table.Stride - methodWidth, methodWidth);
                 if (!names.Add(name) || firstType < 0 || typeCount < 0 || firstType > Types.Count - typeCount ||
                     firstMethod < previousStart || firstMethod > Methods.Count)
                     throw new InvalidDataException($"Invalid IL2CPP metadata image {name}.");
@@ -120,7 +131,7 @@ namespace CodegenLens.Editor
 
         public int FindDefinition(MethodDefinition strippedMethod)
         {
-            int slot = ManagedMethodResolver.MethodSlot(strippedMethod);
+            int slot = Version == 27 ? LinkedSlot(strippedMethod) : ManagedMethodResolver.MethodSlot(strippedMethod);
             string module = strippedMethod.Module.Name;
             for (int i = 0; i < images.Length; i++)
             {
@@ -133,12 +144,19 @@ namespace CodegenLens.Editor
                     throw new InvalidDataException($"Method slot {slot} is outside metadata image {module}.");
 
                 int definition = image.firstMethod + slot;
+                if (Version == 27)
+                    return definition;
                 long method = Methods.Row(definition);
                 int owner = ReadIndex(method + 4, typeWidth);
                 var type = strippedMethod.DeclaringType;
                 int localType = (int)type.MetadataToken.RID - 1;
                 long typeRow = Types.Row(owner);
-                if (localType < 0 || localType >= image.typeCount || owner != image.firstType + localType ||
+                bool matchesTokens = UsesNativeTables
+                    ? data.ReadUInt32(method + Methods.Stride - 12) == strippedMethod.MetadataToken.ToUInt32() &&
+                      data.ReadUInt32(typeRow + Types.Stride - 4) == type.MetadataToken.ToUInt32()
+                    : owner == image.firstType + localType;
+                if (!matchesTokens || localType < 0 || localType >= image.typeCount ||
+                    owner < image.firstType || owner >= image.firstType + image.typeCount ||
                     Name(method) != strippedMethod.Name || Name(typeRow) != type.Name || Name(typeRow + 4) != type.Namespace)
                     throw new InvalidDataException($"Metadata disagrees with the stripped method {strippedMethod.FullName}.");
                 return definition;
@@ -150,6 +168,8 @@ namespace CodegenLens.Editor
             int invokerCount, CancellationToken cancellation = default)
         {
             cancellation.ThrowIfCancellationRequested();
+            if (UsesNativeTables)
+                throw new NotSupportedException("This metadata version stores generic registrations in the native library.");
             var types = sections[(int)Section.TypeSpecs];
             var methods = sections[(int)Section.MethodSpecs];
             var both = sections[(int)Section.CombinedSpecs];

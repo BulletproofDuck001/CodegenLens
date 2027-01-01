@@ -28,9 +28,8 @@ namespace CodegenLens.Editor
                 return build;
 
             string native = Path.Combine(legacy, "Native/arm64-v8a");
-            return new BuildLayout(project, cpp, null,
-                Path.Combine(project, "Library", "PlayerDataCache/Android/Data/Managed"),
-                Path.Combine(native, "libil2cpp.so"), Path.Combine(native, "libil2cpp.dbg.so"));
+            string managed = Path.Combine(project, "Library", "PlayerDataCache/Android/Data/Managed");
+            return BuildLayout.FromLegacyCache(project, cpp, managed, native, "libil2cpp.so", "libil2cpp.dbg.so");
         }
 
         private ILlvmTools EditorTools()

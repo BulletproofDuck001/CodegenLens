@@ -19,7 +19,7 @@ namespace CodegenLens.Editor
             this.cancellation = cancellation;
         }
 
-        public ulong DataSymbol(string name, ulong? expectedSize = null)
+        public (ulong address, ulong size) DataSymbolInfo(string name)
         {
             const int data = 7;
             const int publicSymbol = 10;
@@ -48,9 +48,7 @@ namespace CodegenLens.Editor
             }
             if (address == 0)
                 throw new InvalidDataException($"The native PDB has no address for {name}.");
-            if (expectedSize.HasValue && size != expectedSize.Value)
-                throw new NotSupportedException($"Unsupported Windows layout for {name}.");
-            return address;
+            return (address, size);
         }
 
         public IEnumerable<(ulong address, ulong size, string name)> Functions(ISet<ulong> addresses)

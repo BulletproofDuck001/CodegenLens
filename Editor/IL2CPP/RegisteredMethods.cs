@@ -11,6 +11,7 @@ namespace CodegenLens.Editor
     {
         public readonly int? Definition;
         public readonly int SlotCount;
+        public (int slot, ulong address)[] NativeSlots { get; private set; }
         public readonly ulong[] Addresses;
         public readonly (ulong address, ulong size, string name)[] Functions;
         public readonly string[] Names;
@@ -27,22 +28,28 @@ namespace CodegenLens.Editor
                 var resolver = new GenericMethodResolver(image, metadata);
                 var slots = resolver.Resolve(method, cancellation).Where(row => row.address.HasValue)
                     .GroupBy(row => row.registration.Slot).Select(group => group.First()).ToArray();
-                return new RegisteredMethods(image, reader, slots.Select(row => row.address),
+                var result = new RegisteredMethods(image, reader, slots.Select(row => row.address),
                     slots.Length == 0 ? (int?)null : slots[0].registration.Definition);
+                if (metadata.UsesNativeTables)
+                    result.NativeSlots = slots.Select(row => (row.registration.Slot, row.address.Value)).ToArray();
+                return result;
             }
 
             var ordinary = new OrdinaryMethodResolver(image, method.Module);
-            var selected = ordinary.Resolve(method);
+            var selected = ordinary.Resolve(method, reader.LinkedSlot);
             var overloads = new Dictionary<ulong, int>();
             foreach (var sibling in method.DeclaringType.Methods)
             {
-                if (sibling == method || sibling.Name != method.Name || sibling.HasGenericParameters)
+                if (reader.LinkedSlot.HasValue || sibling == method || sibling.Name != method.Name || sibling.HasGenericParameters)
                     continue;
                 var address = ordinary.Resolve(sibling);
                 if (address.HasValue && address != selected)
                     overloads[address.Value] = sibling.Parameters.Count;
             }
-            return new RegisteredMethods(image, reader, new[] { selected }, null, overloads);
+            var methods = new RegisteredMethods(image, reader, new[] { selected }, null, overloads);
+            if (selected.HasValue)
+                methods.NativeSlots = new[] { (reader.LinkedSlot ?? ManagedMethodResolver.MethodSlot(method), selected.Value) };
+            return methods;
         }
 
         public RegisteredMethods(IRegistrationImage image, Il2CppMethodReader reader, IEnumerable<ulong?> addresses,

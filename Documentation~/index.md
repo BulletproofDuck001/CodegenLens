@@ -87,7 +87,17 @@ The managed PDB identifies the method and document. [UnitySourceMap.cs](../Edito
 
 ### Reading IL2CPP metadata
 
-[Il2CppMetadata.cs](../Editor/IL2CPP/Il2CppMetadata.cs) reads Unity 6.7 metadata version 112 through a read-only memory map. Both targets use this file for generic definitions. Windows also uses it when multiple ordinary functions share an address. If the file is missing, the Editor can still try the generated tables.
+[Il2CppMetadata.cs](../Editor/IL2CPP/Il2CppMetadata.cs) reads `global-metadata.dat` through a read-only memory map. It selects a layout from the file header. The same metadata version can appear alongside different native registration sizes. Both targets use this file for generic definitions. Windows also uses it when multiple ordinary functions share an address. On Bee builds the reader can try generated tables when metadata is missing.
+
+| Unity patch tested | Metadata version | Code registration bytes | Metadata registration bytes |
+| --- | ---: | ---: | ---: |
+| 2020.3.49f1 | 27 | 120 | 128 |
+| 2021.3.45f2 | 31 | 120 | 128 |
+| 2022.3.62f3 | 31 | 136 | 128 |
+| 2023.2.22f1 | 29 | 136 | 128 |
+| 6000.0.85f2 | 31 | 136 | 128 |
+| 6000.3.27f2 | 39 | 136 | 128 |
+| 6000.7.0f1 | 112 | 136 | 112 |
 
 `BuildLayout.Metadata` gives the expected Bee path relative to the target's `il2cppOutput` directory.
 
@@ -96,9 +106,13 @@ The managed PDB identifies the method and document. [UnitySourceMap.cs](../Edito
 | Android ARM64 | `build/arm64-v8a/Data/Metadata/global-metadata.dat` |
 | Windows x86-64 | `data/Metadata/global-metadata.dat` |
 
-`FindDefinition` matches the stripped DLL name to an image in the metadata file. Each image records where its methods begin in the build-wide method table. Add the method's zero-based slot to that starting index to obtain its global definition index. The reader checks the image bounds, declaring type row, namespace, type name and method name against the stripped DLL. Use metadata from the same build because the starting indexes can change between builds.
+`FindDefinition` matches the stripped DLL name to an image in the metadata file. Version 112 records the first method in each image. In earlier formats [Il2CppMetadata.Legacy.cs](../Editor/IL2CPP/Il2CppMetadata.Legacy.cs) uses the type range of each image to locate its first method. The type definitions can be reordered, so the reader checks their stored metadata tokens. Add the method's zero-based slot to that starting index to obtain its global definition index. The reader checks the image bounds, declaring type row, namespace, type name and method name against the stripped DLL. Use metadata from the same build because the starting indexes can change between builds.
 
-`ReadRegistrations` streams [GenericRegistration](../Editor/IL2CPP/GenericRegistration.cs) records. Unity encodes indexes in one, two or four bytes. The caller supplies three counts from the same build to determine the widths of indexes into the native tables.
+Unity 2020.3 keeps the player DLL in `PlayerDataCache`. Its method rows can differ from the linked rows. `LinkedSlot` looks up the namespace, nesting and declaring type in version 27 metadata, then checks each matching method name, parameter count and generic status. For overloads with the same shape, it uses declaration order only when the group counts agree. Missing metadata or a changed group count stops this lookup. The reader checks `Data/Metadata/global-metadata.dat` under `il2cppOutput` and then under the native directory.
+
+In versions 27, 29, 31 and 39, [NativeGenericTable.cs](../Editor/IL2CPP/NativeGenericTable.cs) reads two tables in the native binary. A 16-byte function record selects a specification, pointer slot, invoker and adjustor thunk. The corresponding 12-byte specification identifies the global definition and its type and method arguments. Each table and index is checked before use.
+
+In version 112, `ReadRegistrations` streams [GenericRegistration](../Editor/IL2CPP/GenericRegistration.cs) records. Unity encodes indexes in one, two or four bytes. The caller supplies three counts from the same build to determine the widths of indexes into the native tables.
 
 | Argument | Native field |
 | --- | --- |
@@ -149,14 +163,14 @@ var resolver = new OrdinaryMethodResolver(image, strippedModule);
 ulong? address = resolver.Resolve(strippedMethod);
 ```
 
-1. The constructor uses [Il2CppCodeRegistration.cs](../Editor/IL2CPP/Il2CppCodeRegistration.cs) to locate `g_CodeRegistration` in the debug symbols. It checks for the 136-byte 64-bit layout verified with Unity 6.7. In the Editor’s `libil2cpp/il2cpp-class-internals.h`, the last two fields of `Il2CppCodeRegistration` give the module count at byte 120 and the module array pointer at byte 128.
+1. The constructor uses [Il2CppCodeRegistration.cs](../Editor/IL2CPP/Il2CppCodeRegistration.cs) to locate `g_CodeRegistration` in the debug symbols. It checks the native symbol size against the two supported 64-bit layouts. In the Editor’s `libil2cpp/il2cpp-class-internals.h`, the last two fields of `Il2CppCodeRegistration` give the module count and the module array pointer. Their offsets are 104 and 112 in the 120-byte layout, or 120 and 128 in the 136-byte layout.
 2. `FindModule` compares each `Il2CppCodeGenModule.moduleName` with the stripped module's exact name, including `.dll`. The matching module holds its method count at byte 8 and its pointer table at byte 16. Each count occupies four bytes followed by four bytes of padding.
 3. `Resolve` gets the zero-based slot from `ManagedMethodResolver.MethodSlot`. [Il2CppPointerTable.Read](../Editor/IL2CPP/Il2CppPointerTable.cs) checks the bounds and reads the pointer at `table start + slot × 8`. A null result means the slot contains no standalone function. A nonzero target must fall within executable bytes. ARM64 also requires four-byte alignment.
 4. Reuse the resolver for other ordinary methods in the same stripped module. Generic methods and members of generic types need separate registration data. The resolver rejects them explicitly.
 
 #### Finding generic method bodies
 
-A generic definition can have several compiled bodies. Its ordinary method slot can be null even when those bodies exist. [GenericMethodResolver.cs](../Editor/IL2CPP/GenericMethodResolver.cs) handles generic methods and members of generic types in Unity 6.7 Android ARM64 and Windows x86-64 builds.
+A generic definition can have several compiled bodies. Its ordinary method slot can be null even when those bodies exist. [GenericMethodResolver.cs](../Editor/IL2CPP/GenericMethodResolver.cs) handles generic methods and members of generic types in Android ARM64 and Windows x86-64 builds.
 
 ```csharp
 using var image = new ElfImage(build.Library, build.Symbols, cancellation);
@@ -165,8 +179,8 @@ var resolver = new GenericMethodResolver(image, metadata);
 var matches = resolver.Resolve(strippedMethod, cancellation).ToArray();
 ```
 
-1. The constructor reads the generic pointer count at byte 16, the table address at byte 24 and the invoker count at byte 40 of `g_CodeRegistration`. It also checks the 112-byte `g_MetadataRegistration` layout and reads the generic instance count at byte 16. These counts tell the metadata reader how wide the indexes are.
-2. `Resolve` obtains the global definition index from the stripped method. It scans the registrations in `global-metadata.dat` and keeps every entry for that definition.
+1. The constructor reads the generic pointer count at byte 16, the table address at byte 24 and the invoker count at byte 40 of `g_CodeRegistration`. It checks the size of `g_MetadataRegistration` and reads the generic instance count at byte 16. Earlier layouts also have a function table count at byte 32 and a specification count at byte 64. Each table pointer follows its count by eight bytes.
+2. `Resolve` obtains the global definition index from the stripped method. It scans the registrations from metadata or the native library and keeps every entry for that definition.
 3. Each matching `registration.Slot` selects a pointer at `table start + slot × 8`. `ReadFunction` applies the same pointer and executable address checks as the ordinary resolver. The address points to the method body. Any invoker and adjustor thunk indexes stay on the registration.
 
 An empty result means there are no registrations for that definition. A registration with a null `address` has no function in its slot. Different specifications can share the same address, so keep the registrations separate. To look up symbol names and sizes, pass the set of non-null addresses to `IRegistrationImage.Functions` in one call. Type and method argument indexes remain numeric.
@@ -207,7 +221,7 @@ The Windows **native PDB** connects machine instructions to C++. The **managed P
 1. `DiaSession` opens `GameAssembly.pdb` with the GUID and age from the DLL. The PDB gives the relative virtual address (RVA) of `g_CodeRegistration` and, for generic methods, `g_MetadataRegistration`. Add the DLL image base to convert an RVA to a virtual address.
 2. `PeFile` finds the section containing a virtual address. Its file offset is `section raw offset + (address - image base - section RVA)`. Each 64-bit pointer in the DLL already includes the image base. A null function pointer has no standalone code.
 3. `RegisteredMethods` counts distinct non-null slots and collects their addresses. The Windows linker can fold identical functions into one address. A single symbol lookup at that address can hide other names, so `PeImage.Functions` scans the PDB functions once per method selection and keeps all names at the requested addresses.
-4. At shared addresses, `ReadBySymbols` requires the exact Unity method definition index in the generated C++. That excludes unrelated methods sharing the same instructions. If the matching body count differs from the slot count, the reader tries the generated tables. The picker lists the matching definitions in source order. It makes no assumption about which name comes first in the PDB.
+4. At shared addresses on version 112, `ReadBySymbols` requires the exact Unity method definition index in the generated C++. Earlier versions can omit that annotation. In those builds `ReadSharedSymbols` reads the exact slot in `s_methodPointers` or `g_Il2CppGenericMethodPointers` and verifies the symbol name at the same native address in the PDB. That excludes unrelated methods sharing the same instructions. If the matching body count differs from the slot count, the reader tries the generated tables. The picker lists the matching definitions in source order. It makes no assumption about which name comes first in the PDB.
 5. Switching bodies reuses the registered addresses and opens a fresh DIA session for the selected symbol and its inline sites. The PDB may attribute the shared instructions to a single C++ body. Only that body receives those highlights.
 
 ## 5. Connect selections in both directions
