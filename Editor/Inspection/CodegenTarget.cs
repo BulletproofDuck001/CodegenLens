@@ -59,6 +59,11 @@ namespace CodegenLens.Editor
                 Path.Combine(native, library), Path.Combine(native, symbols));
         }
 
+        public bool MissingSourceMapFile =>
+            Directory.Exists(Stripped) &&
+            File.Exists(Path.Combine(Cpp, "Il2CppCodeRegistration.cpp")) &&
+            !File.Exists(Path.Combine(Cpp, "Symbols", "LineNumberMappings.json"));
+
         public void RequireNativeFiles(string target)
         {
             if (!File.Exists(Library))

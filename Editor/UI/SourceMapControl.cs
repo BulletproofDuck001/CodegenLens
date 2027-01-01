@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -9,31 +8,25 @@ namespace CodegenLens.Editor
     internal sealed class SourceMapControl
     {
         private readonly string project;
-        private readonly EditorLookup check;
         private CodegenTarget target;
-        private bool builtWithoutMapping;
+        private bool missingMapFile;
 
-        public SourceMapControl(string project, Action repaint)
+        public SourceMapControl(string project)
         {
             this.project = project;
-            check = new EditorLookup(repaint);
         }
 
         public void Refresh(CodegenTarget selectedTarget)
         {
-            if (target != selectedTarget)
-                builtWithoutMapping = false;
             target = selectedTarget;
-            var build = target.LocateBuild(project);
-            check.Run(token => SourceMappingSettings.BuiltWithoutMapping(build, token),
-                missing => builtWithoutMapping = missing, _ => builtWithoutMapping = false);
+            missingMapFile = target.LocateBuild(project).MissingSourceMapFile;
         }
 
-        public void Cancel() => check.Cancel();
+        internal bool ShouldWarn(SourceMethod cpp) => missingMapFile && cpp?.LineMap == null;
 
         public float Draw(Rect field, SourceMethod cpp, float top, float width)
         {
-            bool missing = builtWithoutMapping && cpp?.LineMap == null;
+            bool missing = ShouldWarn(cpp);
             DrawSelector(field, cpp, missing);
             return missing ? DrawMappingNotice(top, width) : 0;
         }
@@ -42,7 +35,7 @@ namespace CodegenLens.Editor
             enabled ? $"Rebuild the {target} player to apply EmitSourceMapping." :
                 $"Enable EmitSourceMapping and rebuild the {target} player.";
 
-        private string MissingMapSummary => $"This {target.Label} build was made without EmitSourceMapping.";
+        private string MissingMapSummary => $"Codegen Lens could not find Symbols/LineNumberMappings.json in the {target.Label} C++ output.";
 
         private float DrawMappingNotice(float top, float width)
         {

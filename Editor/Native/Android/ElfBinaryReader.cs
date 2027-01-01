@@ -53,15 +53,19 @@ namespace CodegenLens.Editor
 
         public IEnumerable<NativeCopy> ReadSymbols(SourceMethod[] bodies, CancellationToken cancellation)
         {
+            var names = bodies.Select(body => body.Identifier + " ").ToArray();
             foreach (string line in tools.Run("llvm-nm", cancellation, "--no-sort", "--defined-only", "--format=posix", "-S", build.Symbols))
             {
-                var cpp = bodies.FirstOrDefault(body => line.StartsWith(body.Identifier + " ", StringComparison.Ordinal));
-                if (cpp == null)
+                int index = 0;
+                while (index < names.Length && !line.StartsWith(names[index], StringComparison.Ordinal))
+                    index++;
+                if (index == names.Length)
                     continue;
+
                 string[] fields = line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 if (fields.Length != 4 || !"tTwW".Contains(fields[1]))
                     continue;
-                var copy = new NativeCopy(cpp, false, null);
+                var copy = new NativeCopy(bodies[index], false, null);
                 ulong start = Convert.ToUInt64(fields[2], 16);
                 copy.Add(start, start + Convert.ToUInt64(fields[3], 16));
                 if (copy.Ranges.Count > 0)

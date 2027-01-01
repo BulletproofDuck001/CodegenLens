@@ -5,7 +5,7 @@ namespace CodegenLens.Editor
 {
     internal static class LensGUI
     {
-        public enum Icon { Phone, Desktop, Assembly, File, Method, Cpu, Check, Info, Warning, Link, Down, Up, Expand, Restore, Layers, Inline, Tick }
+        public enum Icon { Phone, Desktop, Assembly, File, Method, Cpu, Check, Info, Warning, Link, Down, Up, Expand, Restore, Layers, Inline, Tick, Spinner }
 
         public static Color Theme(int dark, int light)
         {
@@ -119,6 +119,8 @@ namespace CodegenLens.Editor
             return clicked;
         }
 
+        private static readonly Vector3[] SpinnerArc = new Vector3[25];
+
         public static void DrawIcon(float x, float y, Icon icon, Color color)
         {
             if (Event.current.type != EventType.Repaint)
@@ -136,6 +138,15 @@ namespace CodegenLens.Editor
             {
                 switch (icon)
                 {
+                    case Icon.Spinner:
+                        float rotation = (float)(EditorApplication.timeSinceStartup % 1.0) * 2 * Mathf.PI;
+                        for (int i = 0; i < SpinnerArc.Length; i++)
+                        {
+                            float angle = rotation + 1.5f * Mathf.PI * i / (SpinnerArc.Length - 1);
+                            SpinnerArc[i] = new Vector3(x + 6 * Mathf.Cos(angle), y + 6 * Mathf.Sin(angle));
+                        }
+                        Handles.DrawAAPolyLine(2, SpinnerArc);
+                        break;
                     case Icon.Phone:
                         Stroke((-4,-7), (4,-7), (4,7), (-4,7), (-4,-7));
                         Stroke((-1,5), (1,5));

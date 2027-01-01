@@ -75,6 +75,8 @@ The same rule applies to the fields of an object initializer. Selecting one assi
 
 The **C++** header lets you choose a generated IL2CPP body or generic specialization. When a method has multiple native copies, click **N locations** in the **ARM64** or **x86-64** header to compare them. In narrow panes the button shows just the layers icon and the count.
 
+On Android ARM64, you can inspect the standalone function while the spinner in the header shows **Finding inlined copies…**. The location count updates when the search finishes. If the compiler only inlined the method, the first available caller opens after the search.
+
 - **Standalone function** shows the method compiled separately. Codegen Lens selects it first when available.
 - **Inlined into callers** lists functions that contain the method's instructions. **Via** identifies an intermediate caller when the compiler inlined more than one level.
 
@@ -185,11 +187,11 @@ Build the player in the open project using IL2CPP and the selected architecture,
 
 ## Enable C# line highlighting
 
-If Unity's saved IL2CPP command shows that the selected player was built without `EmitSourceMapping`, Codegen Lens displays **C# highlighting unavailable** below the toolbar. Click **Configure…** to open the source map settings, enable the option and rebuild the player. If the option is already enabled, the warning reminds you to rebuild. You can still follow links between C++ and native instructions.
+Codegen Lens checks the selected target’s generated C++ folder for `Symbols/LineNumberMappings.json`. If the build output is present but this file is missing, it displays **C# highlighting unavailable** below the toolbar. The warning clears if the selected method has usable source markers. Click **Configure…** to open the source map settings, enable the option and rebuild the player. If the option is already enabled, the warning reminds you to rebuild. You can still follow links between C++ and native instructions.
 
 ![Android ARM64 toolbar with the C# highlighting unavailable warning and Configure action.](Documentation~/images/missing-source-map.png)
 
-**Source map** shows **Missing** when the build warning is visible. Otherwise, **Available** or **Missing** describes the displayed C++ method, and **Enabled** or **Disabled** describes the project's setting before a method loads. A single method can lack mappings even when the option was enabled. If Unity's build records are missing or conflicting, Codegen Lens skips the build warning.
+**Source map** shows **Missing** when the build warning is visible. Otherwise, **Available** or **Missing** describes the displayed C++ method, and **Enabled** or **Disabled** describes the project's setting before a method loads. A single method can lack mappings even when the option was enabled. Moving the project with its build output does not affect this check.
 
 Open **Source map** to change **Enable EmitSourceMapping**. In narrow windows, use the check or info icon on the right of the toolbar. The checkbox adds or removes `--file-generation-option=EmitSourceMapping` in the open project's additional IL2CPP arguments. Other arguments are preserved. The setting persists in Player Settings and applies to future IL2CPP builds across platforms.
 

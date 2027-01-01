@@ -178,7 +178,10 @@ namespace CodegenLens.Editor
             float width = Width(op) + 22;
             if (rect.width < width) return false;
             string tooltip = Guide.Method.LineLabel(index) + "  " + Guide.Method.Lines[index];
-            bool clicked = GUI.Button(new Rect(rect.x, rect.y, width, rect.height), new GUIContent(op, tooltip), EditorStyles.miniButton);
+            var style = EditorStyles.miniButton;
+            float height = style.fixedHeight > 0 ? style.fixedHeight : EditorGUIUtility.singleLineHeight;
+            var button = new Rect(rect.x, rect.center.y - height * 0.5f, width, height);
+            bool clicked = GUI.Button(button, new GUIContent(op, tooltip), style);
             rect.xMin += width + 5;
             if (clicked) jump(index);
             return clicked;

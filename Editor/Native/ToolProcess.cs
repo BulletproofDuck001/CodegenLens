@@ -10,6 +10,8 @@ namespace CodegenLens.Editor
 {
     internal static class ToolProcess
     {
+        private static readonly object LaunchLock = new object();
+
         public static IEnumerable<string> Run(string executable, CancellationToken cancellation, params string[] arguments)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -26,7 +28,12 @@ namespace CodegenLens.Editor
                     RedirectStandardError = true
                 }
             };
-            process.Start();
+            lock (LaunchLock)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                process.Start();
+            }
+
             var error = process.StandardError.ReadToEndAsync();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             timeout.CancelAfter(TimeSpan.FromMinutes(1));

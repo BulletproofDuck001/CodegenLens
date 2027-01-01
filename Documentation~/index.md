@@ -89,11 +89,11 @@ The managed PDB identifies the method and document. [UnitySourceMap.cs](../Edito
 
 [NativeReaders.cs](../Editor/Native/NativeReaders.cs) defines three responsibilities. `IBinaryReader` checks the binary and reports available symbols. `IDebugInfoReader` finds locations and maps addresses to C++ lines. `IDisassembler` decodes a range of bytes into address and instruction pairs.
 
-[NativeMethodReader.cs](../Editor/Native/NativeMethodReader.cs) coordinates those readers. `Discover` tries debug records first and can fall back to a symbol table for standalone functions. It rejects invalid ranges and orders standalone copies first. `Read` disassembles only the chosen location and asks for line information when available. A gap between disjoint ranges gets a nonselectable `…` row.
+[NativeMethodReader.cs](../Editor/Native/NativeMethodReader.cs) coordinates those readers. After checking the binary, it rejects invalid ranges and orders standalone copies first. When the Android build has both a symbol table and DWARF, the editor runs `FindStandalone` and `FindDebugCopies` in parallel. `Combine` reuses the displayed copy when its C++ body and ranges match, so the selected instruction stays highlighted. If DWARF splits the same function into multiple ranges, those ranges take precedence. `Read` disassembles only the chosen location and asks for line information when available. A gap between disjoint ranges gets a nonselectable `…` row.
 
 [NativeCopy.cs](../Editor/Native/NativeCopy.cs) represents one standalone function or inline site. It keeps the original caller symbol for overload lookup and derives readable names for the caller and intermediate functions. It merges overlapping and adjacent ranges before counting bytes. ARM64 instructions occupy four bytes each. x86-64 instructions have variable lengths, so unopened Windows locations show bytes. A successful read caches the method and records the decoded instruction count, excluding gap rows.
 
-[ToolProcess.cs](../Editor/Native/ToolProcess.cs) runs command-line tools without a shell or visible window, streams output, drains errors and stops a running child process on cancellation or timeout.
+[ToolProcess.cs](../Editor/Native/ToolProcess.cs) runs command-line tools without a shell or visible window, streams output, drains errors and stops a running child process on cancellation or timeout. A lock around `Process.Start` prevents simultaneous launches on Windows Mono from keeping each other’s output pipes open. Once started, the tools run in parallel.
 
 ### Android ARM64
 
@@ -101,7 +101,7 @@ The managed PDB identifies the method and document. [UnitySourceMap.cs](../Edito
 | --- | --- |
 | [AndroidArm64Target.cs](../Editor/Native/Android/AndroidArm64Target.cs) | Locates Bee output under `Android` and falls back to the legacy Android cache when appropriate. Wires up the readers for `libil2cpp.so` and `libil2cpp.dbg.so`. |
 | [NdkTools.cs](../Editor/Native/Android/NdkTools.cs) | Implements `ILlvmTools`. Checks the bundled NDK when Android Build Support is installed, then `ANDROID_NDK_ROOT` and `ANDROID_NDK_HOME`. Uses the first complete set of LLVM tools. |
-| [ElfBinaryReader.cs](../Editor/Native/Android/ElfBinaryReader.cs) | Uses `llvm-readelf` to check ELF64, AArch64, matching build IDs and available debug sections. `llvm-nm` supplies standalone symbol ranges when needed. |
+| [ElfBinaryReader.cs](../Editor/Native/Android/ElfBinaryReader.cs) | Uses `llvm-readelf` to check ELF64, AArch64, matching build IDs and available debug sections. `llvm-nm` streams the symbol table and retains only matches for the selected method. |
 | [DwarfDebugInfoReader.cs](../Editor/Native/Android/DwarfDebugInfoReader.cs) | Reads functions, inline parents and address intervals with `llvm-dwarfdump`. Uses `llvm-addr2line` in batches and accepts lines from the selected function's frame, C++ file and body range. |
 | [Arm64Disassembler.cs](../Editor/Native/Android/Arm64Disassembler.cs) | Uses `llvm-objdump` on the player library. Checks four-byte alignment and verifies that decoding reaches the end of each requested range. |
 
@@ -137,7 +137,7 @@ For example, if a C++ method starts on line 100, row 4 of that method is line 10
 
 [MethodInspection.cs](../Editor/Inspection/MethodInspection.cs) owns one window's generated-code state. `Load` clears previous results and requests C++ bodies. `SelectBody` discovers native locations for the chosen body. `SelectLocation` switches the C++ body if an inline site requires it, loads its disassembly and updates the native pane. An old popup cannot select a copy outside the current set.
 
-[EditorLookup.cs](../Editor/Inspection/EditorLookup.cs) tracks one pending read. Starting another read cancels the previous one. Work runs on a background task and the continuation returns to the calling context. A canceled result cannot update the pane. The source map check has its own lookup so it can run independently of method selection.
+[EditorLookup.cs](../Editor/Inspection/EditorLookup.cs) tracks one pending read. Starting another read cancels the previous one. Work runs on a background task and the continuation returns to the calling context. A canceled result cannot update the pane. Inline discovery has its own lookup so disassembly and line selection can proceed while the search runs. Changing the method, generated body or target cancels both lookups.
 
 | File | What it draws or controls |
 | --- | --- |
@@ -149,11 +149,11 @@ For example, if a C++ method starts on line 100, row 4 of that method is line 10
 
 ## 7. Understand the Source map control
 
-[SourceMapControl.cs](../Editor/UI/SourceMapControl.cs) distinguishes three questions. Is the project option enabled for a future build? Was the existing player built without it? Does this particular method contain usable markers? The first controls **Enabled** or **Disabled**. The second can trigger the rebuild warning. The third controls **Available** or **Missing** after loading a body.
+[SourceMapControl.cs](../Editor/UI/SourceMapControl.cs) distinguishes three questions. Is the project option enabled for a future build? Is the selected build missing Unity’s mapping file? Does this particular method contain usable markers? The first controls **Enabled** or **Disabled**. The second can trigger the rebuild warning. The third controls **Available** or **Missing** after loading a body.
 
 [SourceMappingSettings.cs](../Editor/IL2CPP/SourceMappingSettings.cs) reads and updates only `--file-generation-option=EmitSourceMapping` in Unity's additional IL2CPP arguments. The toggle is disabled during a build. Changing it leaves existing artifacts untouched.
 
-`BuiltWithoutMapping` checks the target's generated output, legacy settings or saved Bee build commands and response files. It checks the generated C++ directory to avoid using another target's command. A mapping file can suppress the warning, but the actual line links come from the C++ markers. Missing or inconclusive build records cannot establish that mapping was disabled.
+[BuildLayout.MissingSourceMapFile](../Editor/Inspection/CodegenTarget.cs) checks for the target’s stripped assemblies directory and `Il2CppCodeRegistration.cpp` before looking for `Symbols/LineNumberMappings.json` under the generated C++ folder. A missing file tells us what is available now. It cannot establish which flags Unity used. A usable method map takes precedence over this warning. Actual line links come from the `//<source_info:…>` markers in generated C++.
 
 ## Where to start debugging
 

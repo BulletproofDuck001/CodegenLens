@@ -48,7 +48,7 @@ namespace CodegenLens.Editor
             paths = new DisplayPaths(project, EditorApplication.applicationContentsPath);
             panes.Cpp.FormatLine = paths.SourceMarker;
             inspection = new MethodInspection(panes, project, Repaint);
-            sourceMap = new SourceMapControl(project, Repaint);
+            sourceMap = new SourceMapControl(project);
             RefreshAssemblies();
             sourceMap.Refresh(Target);
         }
@@ -59,12 +59,18 @@ namespace CodegenLens.Editor
                 return;
             inspection.RefreshBuildStatus();
             sourceMap.Refresh(Target);
+            Repaint();
+        }
+
+        private void Update()
+        {
+            if (inspection?.FindingInlines == true && (expandedPane == null || expandedPane == panes.Native))
+                Repaint();
         }
 
         private void OnDisable()
         {
             inspection?.Cancel();
-            sourceMap?.Cancel();
         }
 
         private void RefreshAssemblies()
@@ -444,6 +450,17 @@ namespace CodegenLens.Editor
 
         private void DrawLocationHeader(Rect area, string title, string tooltip, PaneStatus status, bool choices)
         {
+            if (inspection.FindingInlines)
+            {
+                const string loading = "Finding inlined copies…";
+                float labelWidth = area.width > 380 ? Width(loading) : 0;
+                var spinner = new Rect(area.xMax - labelWidth - 20, area.y, 20, area.height);
+                DrawIcon(spinner.center.x, spinner.center.y, Icon.Spinner, Blue);
+                GUI.Label(spinner, new GUIContent("", loading), GUIStyle.none);
+                Caption(new Rect(spinner.xMax, area.y, labelWidth, area.height), loading, Blue, loading);
+                area.xMax = spinner.x - 6;
+            }
+
             string count = inspection.LocationCount.ToString();
             string label = count + (inspection.LocationCount == 1 ? " location" : " locations");
             string size = inspection.SelectedLocation?.SizeLabel ?? "";
