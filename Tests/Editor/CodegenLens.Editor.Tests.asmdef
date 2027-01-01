@@ -3,6 +3,10 @@
     "references": [
         "CodegenLens.Editor"
     ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Mono.Cecil.dll"
+    ],
     "optionalUnityReferences": [
         "TestAssemblies"
     ],

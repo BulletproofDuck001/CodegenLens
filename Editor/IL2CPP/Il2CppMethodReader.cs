@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Mono.Cecil;
-using Mono.Cecil.Cil;
 
 namespace CodegenLens.Editor
 {
@@ -91,27 +89,25 @@ namespace CodegenLens.Editor
                 throw new InvalidDataException($"Player debug symbols are missing for {assembly}. Rebuild the {target.Label} player.\n\nMissing file\n{pdb}");
 
             cancellation.ThrowIfCancellationRequested();
-            using var managed = ModuleDefinition.ReadModule(player, new ReaderParameters { ReadSymbols = true });
-            var method = FindMethod(managed, cancellation);
-            ParameterCount = (method.DebugInformation.StateMachineKickOffMethod ?? method).Parameters.Count;
+            using var playerModule = ModuleDefinition.ReadModule(player, new ReaderParameters { ReadSymbols = true });
+            var playerMethod = ManagedMethodResolver.FindPlayerMethod(playerModule, Source, sourceMethod,
+                Build.Root, target.Label, cancellation);
+            ParameterCount = (playerMethod.DebugInformation.StateMachineKickOffMethod ?? playerMethod).Parameters.Count;
             overloads.Clear();
 
-            using var linked = player == stripped ? null : ModuleDefinition.ReadModule(stripped);
-            var definition = linked == null ? method : linked.GetType(method.DeclaringType.FullName)?.Methods
-                .SingleOrDefault(m => m.FullName == method.FullName && m.GenericParameters.Count == method.GenericParameters.Count);
-            if (definition == null)
-                throw new InvalidDataException("This method was stripped from the player.");
+            using var strippedModule = player == stripped ? null : ModuleDefinition.ReadModule(stripped);
+            var strippedMethod = ManagedMethodResolver.FindStrippedMethod(playerMethod, strippedModule ?? playerModule);
 
             var files = Directory.EnumerateFiles(cpp, assembly + "*.cpp")
                 .Where(path => Path.GetFileName(path) == assembly + ".cpp" ||
                     Path.GetFileName(path).StartsWith(assembly + "__", StringComparison.Ordinal)).ToArray();
-            if (definition.HasGenericParameters)
-                return ReadGenericMethods(cpp, files, table, definition, cancellation);
+            if (strippedMethod.HasGenericParameters)
+                return ReadGenericMethods(cpp, files, table, strippedMethod, cancellation);
 
-            string symbol = ReadPointer(table, definition);
+            string symbol = ReadPointer(table, strippedMethod);
             var targets = new HashSet<string> { symbol };
-            if (definition.IsGetter || definition.IsSetter ||
-                (definition.ImplAttributes & MethodImplAttributes.AggressiveInlining) != 0)
+            if (strippedMethod.IsGetter || strippedMethod.IsSetter ||
+                (strippedMethod.ImplAttributes & MethodImplAttributes.AggressiveInlining) != 0)
                 targets.Add(InlineSymbol(symbol));
             var bodies = FindBodies(files, targets, symbol, cancellation)
                 .OrderBy(body => body.Identifier != symbol).ToArray();
@@ -120,84 +116,9 @@ namespace CodegenLens.Editor
             return bodies;
         }
 
-        private MethodDefinition FindMethod(ModuleDefinition module, CancellationToken cancellation)
-        {
-            string relative = Source.RelativePath;
-            string identifier = sourceMethod.Identifier;
-            MethodDefinition match = null;
-            Document document = null;
-            foreach (var type in module.GetTypes())
-            {
-                cancellation.ThrowIfCancellationRequested();
-                foreach (var method in type.Methods)
-                {
-                    var kickoff = method.Name == "MoveNext" ? method.DebugInformation.StateMachineKickOffMethod : null;
-                    string name = kickoff?.Name ?? method.Name;
-                    if (name != identifier && !name.EndsWith("." + identifier, StringComparison.Ordinal) &&
-                        !(identifier.StartsWith("g__", StringComparison.Ordinal) && name.Contains(identifier)) &&
-                        !(identifier == "op_" && name.StartsWith("op_", StringComparison.Ordinal)))
-                        continue;
-
-                    foreach (var point in method.DebugInformation.SequencePoints)
-                    {
-                        if (point.IsHidden || !sourceMethod.Contains(point.StartLine, point.StartColumn))
-                            continue;
-                        if (!Source.Matches(point.Document.Url))
-                            continue;
-                        if (match != null && match != method)
-                            throw new InvalidDataException("More than one player method matches this source range.");
-                        match = method;
-                        document = point.Document;
-                        break;
-                    }
-                }
-            }
-
-            if (match == null)
-                throw new InvalidDataException("The player debug symbols don't match a method at this source location.");
-
-            if (!MatchesDocument(document, Source.PhysicalPath))
-            {
-                string original = Path.Combine(Build.Root, relative);
-                if (!MatchesDocument(document, original) ||
-                    !File.ReadLines(original).Skip(sourceMethod.FirstLine - 1)
-                        .Take(sourceMethod.Lines.Count).SequenceEqual(sourceMethod.Lines))
-                    throw new InvalidDataException($"This source differs from the {target.Label} build. Rebuild this project and reselect the method.");
-            }
-            return match;
-        }
-
-        private static bool MatchesDocument(Document document, string file)
-        {
-            if (!File.Exists(file) || document.Hash == null || document.Hash.Length == 0)
-                return false;
-            var algorithm = document.HashAlgorithm;
-            if (algorithm == DocumentHashAlgorithm.None)
-            {
-                if (document.Hash.Length == 32) algorithm = DocumentHashAlgorithm.SHA256;
-                if (document.Hash.Length == 20) algorithm = DocumentHashAlgorithm.SHA1;
-            }
-            if (algorithm != DocumentHashAlgorithm.SHA256 && algorithm != DocumentHashAlgorithm.SHA1)
-                return false;
-            using var hash = algorithm == DocumentHashAlgorithm.SHA256 ? (HashAlgorithm)SHA256.Create() : SHA1.Create();
-            using var stream = File.OpenRead(file);
-            return hash.ComputeHash(stream).SequenceEqual(document.Hash);
-        }
-
-        private static int FirstMethodOffset(MethodDefinition method)
+        private static IEnumerable<(int slot, string pointer)> MethodPointers(string path)
         {
             int slot = 0;
-            foreach (var type in method.Module.GetTypes())
-            {
-                if (type == method.DeclaringType)
-                    return slot;
-                slot += type.Methods.Count;
-            }
-            throw new InvalidDataException("The method is not present in the linked module.");
-        }
-
-        private static IEnumerable<string> MethodPointers(string path)
-        {
             bool inTable = false;
             foreach (string line in File.ReadLines(path))
             {
@@ -211,20 +132,20 @@ namespace CodegenLens.Editor
                     continue;
                 if (entry.StartsWith("}", StringComparison.Ordinal))
                     break;
-                yield return entry.TrimEnd(',');
+                yield return (slot++, entry.TrimEnd(','));
             }
         }
 
         private string ReadPointer(string path, MethodDefinition method)
         {
             var siblings = method.DeclaringType.Methods;
-            int first = FirstMethodOffset(method);
+            int firstSlot = ManagedMethodResolver.MethodSlot(siblings[0]);
+            int selectedSlot = ManagedMethodResolver.MethodSlot(method);
             string symbol = null;
-            int i = 0;
-            foreach (var pointer in MethodPointers(path).Skip(first).Take(siblings.Count))
+            foreach (var (slot, pointer) in MethodPointers(path).Skip(firstSlot).Take(siblings.Count))
             {
-                var sibling = siblings[i++];
-                if (sibling == method)
+                var sibling = siblings[slot - firstSlot];
+                if (slot == selectedSlot)
                     symbol = pointer;
                 else if (sibling.Name == method.Name && pointer != "NULL" && pointer != "0")
                     overloads[pointer] = sibling.Parameters.Count;
@@ -280,12 +201,10 @@ namespace CodegenLens.Editor
         private static int? DefinitionIndex(string text, string table, MethodDefinition method)
         {
             var slots = new Dictionary<string, int>();
-            int row = 0;
-            foreach (string pointer in MethodPointers(table))
+            foreach (var (pointerSlot, pointer) in MethodPointers(table))
             {
                 if (pointer != "NULL" && pointer != "0")
-                    slots[pointer] = row;
-                row++;
+                    slots[pointer] = pointerSlot;
             }
             using var lines = new StringReader(text);
             string line;
@@ -295,7 +214,7 @@ namespace CodegenLens.Editor
                 if (index.HasValue && line.StartsWith("IL2CPP_", StringComparison.Ordinal) &&
                     slots.TryGetValue(FunctionName(line), out int slot))
                 {
-                    int offset = FirstMethodOffset(method) + method.DeclaringType.Methods.IndexOf(method);
+                    int offset = ManagedMethodResolver.MethodSlot(method);
                     return index.Value + (offset - slot);
                 }
                 index = line.StartsWith(IndexPrefix, StringComparison.Ordinal) &&

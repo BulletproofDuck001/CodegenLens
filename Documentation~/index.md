@@ -75,11 +75,11 @@ If no instructions light up, check the pane headers. Unity may have omitted a so
 
 [CodegenTarget.cs](../Editor/Inspection/CodegenTarget.cs) defines the target contract and `BuildLayout`. A target locates the files and assembles the appropriate binary, debug information and disassembly readers. `BuildLayout.FromBee` handles the shared Unity Bee directory structure, including architecture-specific stripped folders. Codegen Lens reads the open project's `Library`. It does not launch IL2CPP or unpack a player.
 
-[Il2CppMethodReader.cs](../Editor/IL2CPP/Il2CppMethodReader.cs) resolves the selected declaration in stages.
+[Il2CppMethodReader.cs](../Editor/IL2CPP/Il2CppMethodReader.cs) opens the build artifacts. [ManagedMethodResolver.cs](../Editor/IL2CPP/ManagedMethodResolver.cs) identifies the managed method and its slot in the assembly's IL2CPP method table.
 
-1. `FindMethod` uses Mono.Cecil to look for managed PDB sequence points in the selected file, line and column range. It also checks the method name and accounts for generated state machines. The reader compares the document checksum with available source and rejects ambiguous matches.
-2. `ReadMethods` locates the corresponding definition in the stripped assembly. This matters because a method can exist in the source and still be absent from the player.
-3. For an ordinary method, `ReadPointer` uses its position in the stripped module to find the generated symbol in `<assembly>_CodeGen.c`. It also records method symbols for same-name overloads so an inlined caller can show its parameter count.
+1. `FindPlayerMethod` checks the name and looks for a PDB sequence point inside the selected file, line and column range. It handles compiler-generated state machines, checks the source checksum and rejects ambiguous matches.
+2. `FindStrippedMethod` matches the declaring type, full signature and number of generic parameters in the stripped DLL. Stripping can remove methods and change row numbers. Builds that supply symbols and definitions in a single DLL reuse the original method.
+3. `MethodSlot` reads Mono.Cecil's `MetadataToken.RID` from the stripped method. A MethodDef row starts at 1 and the table starts at 0, so row 22 maps to slot 21. For ordinary methods, `ReadPointer` reads that slot in `s_methodPointers` in `<assembly>_CodeGen.c`. A null pointer still occupies a slot. The reader also records parameter counts for same-name overloads used in inline caller labels.
 4. For a generic method, `ReadGenericMethods` searches for emitted specializations and uses available definition indices, source markers or declaration metadata to distinguish definitions. `DefinitionIndex` translates a known pointer-table offset to the generated definition index. The C++ selector lists the bodies that matched.
 5. `FindBodies` extracts each definition and its original C++ line numbers. `RelatedBodies` pairs a function with its `_inline` definition. `NativeSymbols` supplies both platform readers with the distinct symbols to query. `ReadInlineBody` can retrieve a definition from a caller's generated file.
 
@@ -158,6 +158,6 @@ For example, if a C++ method starts on line 100, row 4 of that method is line 10
 ## Where to start debugging
 
 - **A method is missing from the list.** Follow `SelectFile` into `CSharpMethodReader` and check the active assembly's files and defines.
-- **C# appears but C++ is missing.** Check `BuildLayout.MissingOutputMessage`, `FindMethod`, stripping and the generated method table.
+- **C# appears but C++ is missing.** Check `BuildLayout.MissingOutputMessage`, `ManagedMethodResolver`, stripping and the generated method table.
 - **C++ appears but C# clicks produce no highlights.** Inspect `UnitySourceMap.Apply` for matching file paths, source lines and markers inside that body.
 - **The native pane opens but shows No match.** Check the selected location and the platform reader's `MapLines`. A compiler can remove, combine or reassign instructions. Codegen Lens leaves unmatched rows unlinked.
