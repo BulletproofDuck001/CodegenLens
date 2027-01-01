@@ -63,17 +63,19 @@ namespace CodegenLens.Editor
 
             var methods = new List<SourceMethod>();
             var statements = new Dictionary<int, (int first, int last)>();
-            foreach (object node in root.DescendantNodes())
+            var nodes = root.DescendantNodes();
+            foreach (object node in nodes)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var (name, identifier) = MethodNames(node);
-                RecordStatement(node, name != null, statements);
+                string kind = node.GetType().Name;
+                var (name, identifier) = MethodNames(node, kind);
+                RecordStatement(node, kind, name != null, statements);
                 if (name == null)
                     continue;
 
                 dynamic method = node;
                 var parameters = new List<string>();
-                bool accessor = IsAccessor(node);
+                bool accessor = IsAccessor(kind);
                 if (!accessor)
                     foreach (dynamic parameter in method.ParameterList.Parameters)
                         parameters.Add($"{parameter.Modifiers} {parameter.Type}".Trim());
@@ -98,89 +100,76 @@ namespace CodegenLens.Editor
             return methods.OrderBy(method => method.Label, StringComparer.OrdinalIgnoreCase).ToArray();
         }
 
-        private static void RecordStatement(object node, bool declaration,
-            Dictionary<int, (int first, int last)> statements)
+        private static void RecordStatement(object node, string kind, bool declaration,
+            Dictionary<int, (int first, int last)> ranges)
         {
             dynamic syntax = node;
-            dynamic firstToken;
-            dynamic lastToken;
-            switch (node.GetType().Name)
+            if (declaration && !IsProperty(kind))
             {
-                case "LocalDeclarationStatementSyntax":
-                case "ExpressionStatementSyntax":
-                case "ReturnStatementSyntax":
-                case "ThrowStatementSyntax":
-                case "YieldStatementSyntax":
-                case "GotoStatementSyntax":
-                case "AttributeListSyntax":
-                case "CaseSwitchLabelSyntax":
-                case "CasePatternSwitchLabelSyntax":
-                    firstToken = syntax.GetFirstToken();
-                    lastToken = syntax.GetLastToken();
-                    break;
-                case "IfStatementSyntax":
-                case "ForStatementSyntax":
-                case "ForEachStatementSyntax":
-                case "ForEachVariableStatementSyntax":
-                case "WhileStatementSyntax":
-                case "SwitchStatementSyntax":
-                case "UsingStatementSyntax":
-                case "LockStatementSyntax":
-                case "FixedStatementSyntax":
-                    firstToken = syntax.GetFirstToken();
-                    lastToken = syntax.CloseParenToken;
-                    break;
-                case "DoStatementSyntax":
-                    firstToken = syntax.WhileKeyword;
-                    lastToken = syntax.SemicolonToken;
-                    break;
-                case "CatchClauseSyntax":
-                    firstToken = syntax.CatchKeyword;
-                    lastToken = syntax.Block.OpenBraceToken.GetPreviousToken();
-                    break;
-                case "PropertyDeclarationSyntax":
-                case "IndexerDeclarationSyntax":
-                    if (!declaration)
-                        return;
-                    firstToken = syntax.GetFirstToken();
-                    lastToken = syntax.GetLastToken();
-                    break;
-                default:
-                    if (!declaration)
-                        return;
-                    int count = syntax.AttributeLists.Count;
-                    firstToken = count == 0 ? syntax.GetFirstToken() :
-                        syntax.AttributeLists[count - 1].CloseBracketToken.GetNextToken();
-                    lastToken = syntax.Body == null ? syntax.GetLastToken() :
-                        syntax.Body.OpenBraceToken.GetPreviousToken();
-                    break;
+                var end = syntax.Body == null ? syntax.GetLastToken() :
+                    syntax.Body.OpenBraceToken.GetPreviousToken();
+                Add(AfterAttributes(syntax), end);
+            }
+            else if (declaration || kind == "AttributeListSyntax" || Syntax.SwitchLabel.IsInstanceOfType(node))
+                Add(syntax.GetFirstToken(), syntax.GetLastToken());
+            else if (kind == "CatchClauseSyntax")
+                Add(syntax.CatchKeyword, syntax.Block.OpenBraceToken.GetPreviousToken());
+            else if (kind == "DoStatementSyntax")
+                Add(syntax.WhileKeyword, syntax.SemicolonToken);
+            else if (Syntax.Statement.IsInstanceOfType(node))
+            {
+                dynamic end = null;
+                foreach (dynamic token in syntax.ChildTokens())
+                    if (token.Text == ")" || token.Text == ";")
+                        end = token;
+                if (end != null)
+                    Add(syntax.GetFirstToken(), end);
             }
 
-            int first = firstToken.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-            int last = lastToken.GetLocation().GetLineSpan().EndLinePosition.Line + 1;
-            if (first == last)
+            void Add(dynamic firstToken, dynamic lastToken)
             {
-                if (statements.TryGetValue(first, out var outer) && first > outer.first && first < outer.last)
-                    statements.Remove(first);
-                return;
+                int first = firstToken.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                int last = lastToken.GetLocation().GetLineSpan().EndLinePosition.Line + 1;
+                if (first == last)
+                {
+                    if (ranges.TryGetValue(first, out var outer) && first > outer.first && first < outer.last)
+                        ranges.Remove(first);
+                    return;
+                }
+                for (int line = first; line <= last; line++)
+                    ranges[line] = (first, last);
             }
-            for (int line = first; line <= last; line++)
-                statements[line] = (first, last);
         }
 
-        private static bool IsAccessor(object node)
+        private static class Syntax
         {
-            string kind = node.GetType().Name;
-            return kind == "AccessorDeclarationSyntax" || kind == "PropertyDeclarationSyntax" ||
-                   kind == "IndexerDeclarationSyntax";
+            public static readonly Type Statement = Find("StatementSyntax");
+            public static readonly Type SwitchLabel = Find("SwitchLabelSyntax");
+            public static readonly Type TypeDeclaration = Find("TypeDeclarationSyntax");
+
+            private static Type Find(string name) =>
+                Roslyn.Value.parse.Module.Assembly.GetType("Microsoft.CodeAnalysis.CSharp.Syntax." + name, true);
         }
 
-        private static (string displayName, string identifier) MethodNames(object node)
+        private static dynamic AfterAttributes(dynamic node)
+        {
+            int count = node.AttributeLists.Count;
+            return count == 0 ? node.GetFirstToken() :
+                node.AttributeLists[count - 1].CloseBracketToken.GetNextToken();
+        }
+
+        private static bool IsProperty(string kind) =>
+            kind == "PropertyDeclarationSyntax" || kind == "IndexerDeclarationSyntax";
+
+        private static bool IsAccessor(string kind) =>
+            IsProperty(kind) || kind == "AccessorDeclarationSyntax";
+
+        private static (string displayName, string identifier) MethodNames(object node, string kind)
         {
             dynamic method = node;
-            if (IsAccessor(node))
+            if (IsAccessor(kind))
             {
-                bool explicitAccessor = node.GetType().Name == "AccessorDeclarationSyntax";
+                bool explicitAccessor = kind == "AccessorDeclarationSyntax";
                 dynamic property = explicitAccessor ? method.Parent.Parent : method;
                 if (!explicitAccessor && property.ExpressionBody == null)
                     return default;
@@ -193,7 +182,7 @@ namespace CodegenLens.Editor
                 return ($"{property.ExplicitInterfaceSpecifier}{label}.{keyword}",
                     (keyword == "get" ? "get_" : "set_") + name);
             }
-            switch (node.GetType().Name)
+            switch (kind)
             {
                 case "MethodDeclarationSyntax":
                     return ($"{method.ExplicitInterfaceSpecifier}{method.Identifier}{method.TypeParameterList}",
@@ -213,25 +202,20 @@ namespace CodegenLens.Editor
             }
         }
 
-        private static string ContainingType(dynamic parent)
+        private static bool IsOwner(object node)
         {
-            var names = new Stack<string>();
-            while (parent != null)
-            {
-                switch ((string)parent.GetType().Name)
-                {
-                    case "ClassDeclarationSyntax":
-                    case "StructDeclarationSyntax":
-                    case "InterfaceDeclarationSyntax":
-                    case "RecordDeclarationSyntax":
-                    case "MethodDeclarationSyntax":
-                    case "LocalFunctionStatementSyntax":
-                        names.Push($"{parent.Identifier}{parent.TypeParameterList}.");
-                        break;
-                }
-                parent = parent.Parent;
-            }
-            return string.Concat(names);
+            string kind = node.GetType().Name;
+            return kind == "MethodDeclarationSyntax" || kind == "LocalFunctionStatementSyntax" ||
+                   Syntax.TypeDeclaration.IsInstanceOfType(node);
+        }
+
+        private static string ContainingType(dynamic node)
+        {
+            var owners = new Stack<string>();
+            for (dynamic parent = node; parent != null; parent = parent.Parent)
+                if (IsOwner(parent))
+                    owners.Push($"{parent.Identifier}{parent.TypeParameterList}.");
+            return string.Concat(owners);
         }
     }
 }
