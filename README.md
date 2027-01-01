@@ -23,7 +23,9 @@ Unity resolves Mono.Cecil and IMGUI automatically. Codegen Lens uses the Editor'
 
 ## Compatibility
 
-On each patch below, we ran headless tests in the **Windows Editor** to check IL2CPP build discovery, method lookup and line selection on both targets. We also verified a clean Git URL installation in 6000.7.0f1. The macOS and Linux Editors remain untested.
+On each of the seven **Windows Editor** versions below, we installed Codegen Lens in a clean project using the GitHub URL in Unity Package Manager. All 163 Edit Mode tests passed on every version (1,141 test runs in total).
+
+We also tested IL2CPP build discovery, method lookup and line selection headlessly on both targets. See the [per-version validation results](Documentation~/validation.md). The macOS and Linux Editors remain untested.
 
 | Unity Editor on Windows | Android ARM64 | Windows x86-64 |
 | --- | --- | --- |
@@ -275,7 +277,9 @@ On Bee builds, the Windows reader also uses `Bee/artifacts/WinPlayerBuildProgram
 
 Codegen Lens reads the generated function name and the address in `GameAssembly.dll` from the same IL2CPP slot. The PDB must identify that name at the registered address. If verification fails, Codegen Lens reports the slot and address. Check that the generated C++, `GameAssembly.dll` and `GameAssembly.pdb` come from the same build. If the PDB is missing entirely, the generated tables can still provide C++.
 
-The Windows linker can give several C++ functions the same address. You can select each matching body in the **C++** header. The native pane may show identical instructions for several choices, while only one has matching PDB lines. Codegen Lens highlights instructions only when the PDB points to the selected C++ body.
+The Windows linker can merge functions that compile to identical machine code. This optimization is called **identical COMDAT folding (ICF)**. When several functions share an address, `dumpbin` may label a `call` with a different function name than the one in the generated C++. Codegen Lens displays that label unchanged.
+
+You can select each matching body in the **C++** header. The native pane may show identical instructions for several choices, while only one has matching PDB lines. Codegen Lens highlights instructions only when the PDB points to the selected C++ body.
 
 Keep the DLL and native PDB together from the same build. The reader checks the PE architecture and validates the PDB against the DLL's CodeView GUID and age. On Bee builds, the reader uses the managed DLLs and PDBs in `Library/Bee/PlayerScriptAssemblies` when available to identify the C# method and its source. Hover over the native header to see the DLL path and PDB identity.
 
