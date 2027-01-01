@@ -2,40 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using NUnit.Framework;
 
 namespace CodegenLens.Editor.Tests
 {
-    public sealed class ElfImageTests
+    public sealed class ElfImageTests : ElfImageFixture
     {
-        private const int Sections = 0x100;
-        private const int Note = 0x380;
-        private const int Symbols = 0x400;
-        private const int Relocations = 0x500;
-        private const int Data = 0x600;
-        private const int Code = 0x700;
-
-        private string library;
-        private string debug;
-
-        [SetUp]
-        public void SetUp()
-        {
-            library = Path.GetTempFileName();
-            debug = Path.GetTempFileName();
-            File.WriteAllBytes(library, MakeElf(false));
-            File.WriteAllBytes(debug, MakeElf(true));
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            File.Delete(library);
-            File.Delete(debug);
-        }
-
         [Test]
         public void ResolvesPointersFromRelocationsAndNamesFromTheDebugFile()
         {
@@ -131,105 +104,6 @@ namespace CodegenLens.Editor.Tests
             using var image = new ElfImage(library, debug, cancellation.Token);
             cancellation.Cancel();
             Assert.Throws<OperationCanceledException>(() => image.DataSymbol("table"));
-        }
-
-        private static void WriteInt(string path, int offset, int value)
-        {
-            using var writer = new BinaryWriter(File.OpenWrite(path));
-            writer.BaseStream.Position = offset;
-            writer.Write(value);
-        }
-
-        private static byte[] MakeElf(bool debug)
-        {
-            var bytes = new byte[Code + 16];
-            void Int(int offset, int value) => BitConverter.GetBytes(value).CopyTo(bytes, offset);
-            void Text(int offset, string value) => Encoding.ASCII.GetBytes(value).CopyTo(bytes, offset);
-
-            Int(0, 0x464c457f);
-            bytes[4] = 2;
-            bytes[5] = 1;
-            bytes[6] = 1;
-            bytes[16] = 3;
-            bytes[18] = 183;
-            bytes[20] = 1;
-            Int(32, 64);
-            Int(40, Sections);
-            bytes[52] = 64;
-            bytes[54] = 56;
-            bytes[56] = 2;
-            bytes[58] = 64;
-            bytes[60] = 8;
-            bytes[62] = 1;
-
-            void Segment(int header, int flags, int offset, int address, int size)
-            {
-                Int(header, 1);
-                Int(header + 4, flags);
-                Int(header + 8, offset);
-                Int(header + 16, address);
-                Int(header + 32, size);
-                Int(header + 40, size + 16);
-            }
-            Segment(64, 6, Data, 0x4000, 64);
-            Segment(120, 5, Code, 0x8000, 16);
-
-            const string names = "\0.shstrtab\0.note.gnu.build-id\0.names\0.symtab\0.rela.dyn\0.data\0.text\0";
-            void Section(int index, string name, int type, int start, int size, int link = 0, int entrySize = 0)
-            {
-                int header = Sections + 64 * index;
-                Int(header, names.IndexOf(name, StringComparison.Ordinal));
-                Int(header + 4, type);
-                Int(header + 24, start);
-                Int(header + 32, size);
-                Int(header + 40, link);
-                Int(header + 56, entrySize);
-            }
-            Section(1, ".shstrtab", 3, 0x300, names.Length);
-            Section(2, ".note.gnu.build-id", 7, Note, 20);
-            Section(3, ".names", 3, 0x3a0, 32);
-            Section(4, ".symtab", 2, Symbols, 5 * 24, 3, 24);
-            Section(5, ".rela.dyn", 4, Relocations, 3 * 24, 4, 24);
-            Section(6, ".data", 1, Data, 64);
-            Section(7, ".text", 1, Code, 16);
-            Text(0x300, names);
-            Int(Note, 4);
-            Int(Note + 4, 4);
-            Int(Note + 8, 3);
-            Text(Note + 12, "GNU");
-            Int(Note + 16, 0x78563412);
-
-            if (debug)
-            {
-                Text(0x3a0, "\0table\0run\0alias\0undefined\0");
-                void Symbol(int index, int name, byte type, byte section, int address)
-                {
-                    int row = Symbols + 24 * index;
-                    Int(row, name);
-                    bytes[row + 4] = type;
-                    bytes[row + 6] = section;
-                    Int(row + 8, address);
-                    Int(row + 16, 8);
-                }
-                Symbol(1, 1, 1, 6, 0x4000);
-                Symbol(2, 7, 2, 7, 0x8000);
-                Symbol(3, 11, 2, 7, 0x8000);
-                Symbol(4, 17, 2, 0, 0x8000);
-            }
-            else
-            {
-                Int(Relocations, 0x4000);
-                Int(Relocations + 8, 1027);
-                Int(Relocations + 16, 0x4020);
-                Int(Relocations + 24, 0x4008);
-                Int(Relocations + 32, 1027);
-                Int(Relocations + 40, 0x8000);
-                Int(Relocations + 48, 0x4018);
-                Int(Relocations + 56, 1025);
-                Text(Data + 32, "example");
-                bytes[Data + 63] = 1;
-            }
-            return bytes;
         }
     }
 }

@@ -116,6 +116,21 @@ The Editor still uses `ElfBinaryReader` and the NDK tools above. The following c
 
 The reader requires sorted leading ARM64 relative relocations. It rejects packed tables, unsupported relocation types at a requested slot and nonzero pointer words without a relocation. [ElfImageTests.cs](../Tests/Editor/ElfImageTests.cs) constructs small ELF fixtures that exercise these cases without a player build.
 
+#### Finding an ordinary method by its stripped row
+
+[OrdinaryMethodResolver.cs](../Editor/IL2CPP/OrdinaryMethodResolver.cs) connects the stripped Cecil module to an open `ElfImage`. This lookup needs no generated C++ files or `global-metadata.dat`. The Editor window continues to use the generated C++ lookup described above.
+
+```csharp
+using var image = new ElfImage(build.Library, build.Symbols, cancellation);
+var resolver = new OrdinaryMethodResolver(image, strippedModule);
+ulong? address = resolver.Resolve(strippedMethod);
+```
+
+1. The constructor looks up `g_CodeRegistration` in the debug symbols. It checks for the 136-byte ARM64 layout verified with Unity 6.7. In the Editor’s `libil2cpp/il2cpp-class-internals.h`, the last two fields of `Il2CppCodeRegistration` give the module count at byte 120 and the module array pointer at byte 128.
+2. `FindModule` compares each `Il2CppCodeGenModule.moduleName` with the stripped module's exact name, including `.dll`. The matching module holds its method count at byte 8 and its pointer table at byte 16. Each count occupies four bytes followed by four bytes of padding.
+3. `Resolve` gets the zero-based slot from `ManagedMethodResolver.MethodSlot`. `PointerTable.Read` checks the bounds and reads the relocation at `table start + slot × 8`. A null result means the slot contains no standalone function. A nonzero target must be four-byte aligned and fall within executable bytes.
+4. Reuse the resolver for other ordinary methods in the same stripped module. Generic methods and members of generic types need separate registration data. The resolver rejects them explicitly.
+
 ### Windows x86-64
 
 | File | Responsibility |
