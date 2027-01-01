@@ -90,22 +90,16 @@ namespace CodegenLens.Editor
             return (match ?? throw new InvalidDataException($"Missing ELF data symbol {name}."), size);
         }
 
-        public IEnumerable<(ulong address, ulong size, string name)> Functions(ISet<ulong> addresses) =>
-            FindFunctions(addresses ?? throw new ArgumentNullException(nameof(addresses)), null);
-
-        public IEnumerable<(ulong address, ulong size, string name)> Functions(string name) =>
-            FindFunctions(null, Encoding.UTF8.GetBytes(name));
-
-        private IEnumerable<(ulong address, ulong size, string name)> FindFunctions(ISet<ulong> addresses, byte[] name)
+        public IEnumerable<(ulong address, ulong size, string name)> Functions(ISet<ulong> addresses)
         {
+            if (addresses == null)
+                throw new ArgumentNullException(nameof(addresses));
             foreach (long row in SymbolRows(FunctionSymbol))
             {
                 ulong address = debug.Data.ReadUInt64(row + 8);
-                if (addresses != null && !addresses.Contains(address))
+                if (!addresses.Contains(address))
                     continue;
                 uint offset = debug.Data.ReadUInt32(row);
-                if (name != null && !debug.MatchesString(strings, offset, name))
-                    continue;
                 long size = debug.Data.ReadInt64(row + 16);
                 FileOffset(address, size == 0 ? 1 : size, true);
                 yield return (address, (ulong)size, debug.ReadString(strings, offset));

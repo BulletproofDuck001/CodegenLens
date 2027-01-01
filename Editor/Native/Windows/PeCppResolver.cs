@@ -66,9 +66,7 @@ namespace CodegenLens.Editor
 
                 var units = FindUnits(symbols, file.ImageBase, groups, cancellation);
                 var bodies = reader.ReadBySymbols(names, units, definition, cancellation,
-                    shared ? methods.Slots.Length : (int?)null);
-                if (names.Any(name => !bodies.Any(body => body.Identifier == name)))
-                    throw new InvalidDataException("The generated C++ does not match all registered functions.");
+                    requireAll: true, requireDefinition: shared);
                 if (shared)
                     bodies = bodies.OrderBy(b => b.CppFileName, StringComparer.Ordinal).ThenBy(b => b.FirstLine).ToArray();
 

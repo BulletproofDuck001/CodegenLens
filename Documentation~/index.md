@@ -122,7 +122,7 @@ In version 112, `ReadRegistrations` streams [GenericRegistration](../Editor/IL2C
 | `pointerCount` | `Il2CppCodeRegistration.genericMethodPointersCount` |
 | `invokerCount` | `Il2CppCodeRegistration.invokerPointersCount` |
 
-A specification identifies a method definition and the argument lists for its declaring type, the method itself or both. `TypeArguments` and `MethodArguments` are indexes into Unity's generic instance table. A registration connects that specification to a generic method pointer **slot**. Several specifications can share one slot. The reader preserves each registration and any invoker or adjustor thunk index. On both targets, [GenericMethodResolver](../Editor/IL2CPP/GenericMethodResolver.cs) reads the matching native pointer table to get the address.
+A specification identifies a method definition and the argument lists for its declaring type, the method itself or both. A registration connects that specification to a generic method pointer **slot**. Several specifications can share one slot. Both readers validate the specification, argument, invoker and adjustor thunk indexes as they read the tables. Each registration retains only the method definition index and pointer slot. On both targets, [GenericMethodResolver](../Editor/IL2CPP/GenericMethodResolver.cs) reads the matching native pointer table to get the address.
 
 ## 4. Read the native code
 
@@ -183,9 +183,9 @@ var matches = resolver.Resolve(strippedMethod, cancellation).ToArray();
 
 1. The constructor reads the generic pointer count at byte 16, the table address at byte 24 and the invoker count at byte 40 of `g_CodeRegistration`. It checks the size of `g_MetadataRegistration` and reads the generic instance count at byte 16. Earlier layouts also have a function table count at byte 32 and a specification count at byte 64. Each table pointer follows its count by eight bytes.
 2. `Resolve` obtains the global definition index from the stripped method. It scans the registrations from metadata or the native library and keeps every entry for that definition.
-3. Each matching `registration.Slot` selects a pointer at `table start + slot × 8`. `ReadFunction` applies the same pointer and executable address checks as the ordinary resolver. The address points to the method body. Any invoker and adjustor thunk indexes stay on the registration.
+3. Each matching `registration.Slot` selects a pointer at `table start + slot × 8`. `ReadFunction` applies the same pointer and executable address checks as the ordinary resolver. The address points to the method body.
 
-An empty result means there are no registrations for that definition. A registration with a null `address` has no function in its slot. Different specifications can share the same address, so keep the registrations separate. Android resolves these addresses in one ELF symbol scan. Windows checks each generated name against the address in its slot. Type and method argument indexes remain numeric.
+An empty result means there are no registrations for that definition. A registration with a null `address` has no function in its slot. The resolver returns an entry for each matching specification. The picker groups registrations by slot, so different slots at the same address remain distinct. Android resolves these addresses in one ELF symbol scan. Windows checks each generated name against the address in its slot.
 
 #### Finding generated C++ by native address
 
@@ -225,7 +225,7 @@ The Windows **native PDB** connects machine instructions to C++. The **managed P
 3. `RegisteredMethods` keeps each non-null slot and its address. For example, for ordinary slot 21, `ReadPointerNames` reads entry 21 of `s_methodPointers` in the assembly's `_CodeGen.c` file. For generic slots it reads `g_Il2CppGenericMethodPointers`. It stops after finding the requested names, including any overloads needed for inline lookup.
 4. `PeCppResolver.FindByName` asks DIA for each name. `PeImage.FunctionSize` accepts one exact match at the slot's address with a nonzero size inside executable code. The linker can place several names at the same address. Checking both fields keeps those implementations distinct.
 5. If a selected name fails the address check, lookup stops. Retrying the unverified name from the same table could display the wrong method. DIA queries for global symbols require a name. If the PDB itself is absent, the separate C++ lookup can still read generated tables.
-6. `ReadBySymbols` looks for the matching C++ definitions. To flag shared instructions even when the selected method has only one name, `HasSharedAddress` checks for duplicate pointers in the DLL's registration tables. It stops on the first match.
+6. `ReadBySymbols` tracks the names still missing a C++ definition. Windows requires all requested names. An `_inline` copy cannot satisfy the check for the standalone function. To flag shared instructions even when the selected method has only one name, `HasSharedAddress` checks for duplicate pointers in the DLL's registration tables. It stops on the first match.
 7. Switching bodies reuses the registered addresses and opens a fresh DIA session for the selected symbol and its inline sites. The PDB may attribute the shared instructions to a single C++ body. Only that body receives those highlights.
 
 ## 5. Connect selections in both directions

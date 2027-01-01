@@ -20,10 +20,10 @@ namespace CodegenLens.Editor.Tests
             ulong target = image.ReadPointer(table + 8);
             Assert.That(target, Is.EqualTo(0x8000));
             Assert.That(image.FileOffset(target, 8, true), Is.EqualTo(Code));
-            Assert.That(image.Functions("run").Single().address, Is.EqualTo(target));
-            Assert.That(image.Functions("ru"), Is.Empty);
+            Assert.That(image.Functions(new HashSet<ulong> { target + 4 }), Is.Empty);
             var matches = image.Functions(new HashSet<ulong> { target }).ToArray();
             Assert.That(matches.Select(m => m.name), Is.EqualTo(new[] { "run", "alias" }));
+            Assert.That(matches.All(m => m.address == target), Is.True);
             Assert.That(matches[0].size, Is.EqualTo(8));
         }
 

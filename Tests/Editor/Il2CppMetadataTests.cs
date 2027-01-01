@@ -66,13 +66,8 @@ namespace CodegenLens.Editor.Tests
             using var metadata = new Il2CppMetadata(path);
             var rows = metadata.ReadRegistrations(3, 3, 4).ToArray();
 
-            Assert.That(rows.Select(r => r.Specification), Is.EqualTo(new[] { 0, 1, 2 }));
             Assert.That(rows.Select(r => r.Definition), Is.EqualTo(new[] { 1, 2, 1 }));
             Assert.That(rows.Select(r => r.Slot), Is.EqualTo(new[] { 1, 1, 2 }));
-            Assert.That(rows.Select(r => r.TypeArguments), Is.EqualTo(new int?[] { 0, null, 0 }));
-            Assert.That(rows.Select(r => r.MethodArguments), Is.EqualTo(new int?[] { null, 1, 2 }));
-            Assert.That(rows.Select(r => r.Invoker), Is.EqualTo(new int?[] { null, 3, 2 }));
-            Assert.That(rows.Select(r => r.AdjustorThunk), Is.EqualTo(new int?[] { null, null, 0 }));
         }
 
         [TestCase(255, 1)]
@@ -85,9 +80,8 @@ namespace CodegenLens.Editor.Tests
             using var metadata = new Il2CppMetadata(path);
             var rows = metadata.ReadRegistrations(3, 3, count).ToArray();
 
-            Assert.That(rows[0].Invoker, Is.Null);
-            Assert.That(rows[1].Invoker, Is.EqualTo(count - 1));
-            Assert.That(rows[2].AdjustorThunk, Is.Zero);
+            Assert.That(rows.Select(r => r.Slot), Is.EqualTo(new[] { 1, 1, 2 }));
+            Assert.That(rows.Select(r => r.Definition), Is.EqualTo(new[] { 1, 2, 1 }));
         }
 
         [Test]
@@ -114,11 +108,14 @@ namespace CodegenLens.Editor.Tests
         }
 
         [TestCase(34, 0, 3)]
+        [TestCase(34, 1, 3)]
         [TestCase(35, 1, 255)]
+        [TestCase(36, 1, 3)]
         [TestCase(36, 2, 3)]
         [TestCase(37, 0, 3)]
         [TestCase(37, 1, 3)]
         [TestCase(37, 2, 4)]
+        [TestCase(38, 2, 4)]
         [TestCase(38, 3, 1)]
         public void RejectsOutOfRangeRegistrationFields(int section, int offset, byte value)
         {

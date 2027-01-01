@@ -88,19 +88,33 @@ namespace CodegenLens.Editor.Tests
             var names = new[] { "unknown", "other", "run", "alias" };
             var hints = new HashSet<string> { "Hint.cpp" };
 
-            var bodies = reader.ReadBySymbols(names, hints, 42, default, 2);
+            var bodies = reader.ReadBySymbols(names, hints, 42, default, requireDefinition: true);
 
             Assert.That(bodies.Select(b => b.Identifier), Is.EqualTo(new[] { "run", "alias" }));
         }
 
-        [TestCase(1)]
-        [TestCase(3)]
-        public void RejectsAmbiguousOrIncompleteSharedFunctions(int slots)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RequiresEveryRegisteredBodyEvenIfAnInlineCopyExists(bool shared)
         {
-            Write("Example.cpp", Body("run") + Body("alias") + Body("other", 40));
+            Write("Example.cpp", Body("run") + Body("alias_inline") + Body("alias", 40));
 
             Assert.Throws<InvalidDataException>(() => reader.ReadBySymbols(
-                new[] { "run", "alias", "other" }, new HashSet<string>(), 42, default, slots));
+                new[] { "run", "alias" }, new HashSet<string>(), 42, default,
+                requireAll: true, requireDefinition: shared));
+        }
+
+        [Test]
+        public void SharedNamesMustMatchTheDefinitionWhenAvailable()
+        {
+            Write("Example.cpp", Body("alias") + Body("run").Replace("// Method Definition Index: 42", ""));
+            var names = new[] { "run", "alias" };
+            var units = new HashSet<string>();
+
+            Assert.Throws<InvalidDataException>(() => reader.ReadBySymbols(names, units, 42, default,
+                requireAll: true, requireDefinition: true));
+            var legacy = reader.ReadBySymbols(names, units, null, default, requireAll: true, requireDefinition: true);
+            Assert.That(legacy.Select(body => body.Identifier), Is.EqualTo(names));
         }
 
         [Test]

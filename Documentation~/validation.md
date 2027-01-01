@@ -37,7 +37,7 @@ The independent check compared 285,321 non-null pointer slots against generated 
 
 ## Windows lookup by name and address
 
-For each patch we built a fresh Windows x86-64 player and ran the 156 package tests plus one integration test in the matching Editor. All passed. The integration test required the name and address lookup to return the exact set of generated function names for 38 declarations per build, including seven generic cases. It also checked the starting address and decoded instructions for a sample of bodies.
+For each patch we built a fresh Windows x86-64 player and ran the 163 package tests plus one integration test in the matching Editor. All passed. The integration test required the name and address lookup to return the exact set of generated function names for 38 declarations per build, including seven generic cases. It also checked the starting address and decoded instructions for a sample of bodies.
 
 | Unity patch | Declarations | C++ bodies | Disassembled samples | Non-null slots checked |
 | --- | ---: | ---: | ---: | ---: |

@@ -36,9 +36,6 @@ namespace CodegenLens.Editor.Tests
 
             Assert.That(row.registration.Definition, Is.Zero);
             Assert.That(row.registration.Slot, Is.EqualTo(2));
-            Assert.That(row.registration.MethodArguments, Is.EqualTo(1));
-            Assert.That(row.registration.TypeArguments, Is.Null);
-            Assert.That(row.registration.AdjustorThunk, Is.Null);
             Assert.That(row.address, Is.EqualTo(0x8000));
             Assert.Throws<OperationCanceledException>(() => resolver.Resolve(method, new CancellationToken(true)).ToArray());
         }
@@ -60,7 +57,10 @@ namespace CodegenLens.Editor.Tests
         [TestCase(0x220, -1)]
         [TestCase(0x280, 1)]
         [TestCase(0x284, 3)]
+        [TestCase(0x288, 4)]
+        [TestCase(0x28c, 3)]
         [TestCase(0x290, 1)]
+        [TestCase(0x294, 3)]
         [TestCase(0x298, 3)]
         public void RejectsInvalidTableCountsAndIndexes(int offset, int value)
         {

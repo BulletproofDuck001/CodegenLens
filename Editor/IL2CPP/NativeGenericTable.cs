@@ -26,12 +26,13 @@ namespace CodegenLens.Editor
                 ulong row = functions.start + (ulong)i * FunctionSize;
                 int spec = Index(row, specs.count);
                 int slot = Index(row + 4, pointerCount);
-                int? invoker = Optional(row + 8, invokerCount);
-                int? adjustor = Optional(row + 12, pointerCount);
+                Index(row + 8, invokerCount, optional: true);
+                Index(row + 12, pointerCount, optional: true);
                 ulong entry = specs.start + (ulong)spec * SpecificationSize;
                 int definition = Index(entry, definitionCount);
-                yield return new GenericRegistration(definition, spec, slot,
-                    Optional(entry + 4, instanceCount), Optional(entry + 8, instanceCount), invoker, adjustor);
+                Index(entry + 4, instanceCount, optional: true);
+                Index(entry + 8, instanceCount, optional: true);
+                yield return new GenericRegistration(definition, slot);
             }
 
             (int count, ulong start) ReadTable(ulong field, int stride)
@@ -45,15 +46,12 @@ namespace CodegenLens.Editor
                 return (count, start);
             }
 
-            int Index(ulong field, int count) => Optional(field, count) ??
-                throw new InvalidDataException("Missing native IL2CPP generic index.");
-
-            int? Optional(ulong field, int count)
+            int Index(ulong field, int count, bool optional = false)
             {
                 int index = image.ReadInt32(field);
-                if (index < -1 || index >= count)
+                if (index < (optional ? -1 : 0) || index >= count)
                     throw new InvalidDataException("Native IL2CPP generic index outside its table.");
-                return index < 0 ? (int?)null : index;
+                return index;
             }
         }
     }

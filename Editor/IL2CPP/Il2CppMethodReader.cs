@@ -320,19 +320,17 @@ namespace CodegenLens.Editor
         }
 
         internal SourceMethod[] ReadBySymbols(string[] symbols, ISet<string> units, int? definition,
-            CancellationToken cancellation, int? sharedSlots = null)
+            CancellationToken cancellation, bool requireAll = false, bool requireDefinition = false)
         {
             cancellation.ThrowIfCancellationRequested();
             var remaining = new HashSet<string>(symbols, StringComparer.Ordinal);
-            int wanted = sharedSlots ?? remaining.Count;
-            int found = 0;
             var targets = new HashSet<string>(remaining, StringComparer.Ordinal);
             targets.UnionWith(symbols.Select(InlineSymbol));
             var bodies = new List<SourceMethod>();
 
             bool MatchesDefinition(string comment, SourceMethod _) =>
                 !definition.HasValue || comment == IndexPrefix + definition.Value ||
-                (!sharedSlots.HasValue && !comment.StartsWith(IndexPrefix, StringComparison.Ordinal));
+                (!requireDefinition && !comment.StartsWith(IndexPrefix, StringComparison.Ordinal));
 
             int Priority(string path)
             {
@@ -348,18 +346,17 @@ namespace CodegenLens.Editor
             foreach (string path in Directory.EnumerateFiles(Build.Cpp, "*.cpp").OrderBy(Priority))
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (found >= wanted && !units.Contains(Path.GetFileName(path)))
+                if (remaining.Count == 0 && !units.Contains(Path.GetFileName(path)))
                     break;
                 foreach (var body in FindBodies(new[] { path }, targets, null, cancellation, MatchesDefinition))
                 {
-                    if (remaining.Remove(body.Identifier))
-                        found++;
+                    remaining.Remove(body.Identifier);
                     bodies.Add(body);
                 }
             }
 
-            if (sharedSlots.HasValue && found != wanted)
-                throw new InvalidDataException("Shared native addresses could not be matched to all registered C++ bodies.");
+            if (requireAll && remaining.Count != 0)
+                throw new InvalidDataException("The generated C++ does not match all registered functions.");
 
             var byName = bodies.ToLookup(body => body.Identifier);
             return symbols.SelectMany(symbol => byName[symbol].Concat(byName[InlineSymbol(symbol)]))

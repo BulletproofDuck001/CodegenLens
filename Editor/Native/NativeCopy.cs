@@ -26,7 +26,6 @@ namespace CodegenLens.Editor
             : ByteCount == 1 ? "1 byte" : $"{ByteCount} bytes";
         private Func<CancellationToken, SourceMethod> read;
         private SourceMethod cached;
-        public bool IsLoaded => cached != null;
 
         public NativeCopy(SourceMethod cpp, bool inlined, List<string> callers)
         {

@@ -65,7 +65,7 @@ namespace CodegenLens.Editor.Tests
             var build = target.LocateBuild(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
             var reader = target.CreateNativeReader(build, Array.Empty<SourceMethod>());
 
-            var error = Assert.Throws<FileNotFoundException>(() => reader.Discover());
+            var error = Assert.Throws<FileNotFoundException>(() => reader.Inspect(default));
             Assert.That(error.Message, Does.Contain("libil2cpp.so"));
             LogAssert.NoUnexpectedReceived();
         }

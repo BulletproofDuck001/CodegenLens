@@ -73,8 +73,7 @@ namespace CodegenLens.Editor.Tests
         {
             var bodies = reader.Read();
             Assert.That(bodies.Single().Identifier, Is.EqualTo("run"));
-            var native = target.CreateNativeReader(build, bodies, reader);
-            var copy = native.Discover().Single();
+            var copy = DiscoverCopy(bodies);
             Assert.That(copy.Address, Is.EqualTo(0x8000));
             Assert.That(copy.ByteCount, Is.EqualTo(8));
             Assert.That(tools.SymbolScans, Is.Zero);
@@ -113,7 +112,7 @@ namespace CodegenLens.Editor.Tests
                 "static Il2CppMethodPointer s_methodPointers[1] =\n{\nrun,\n};\n");
 
             var bodies = reader.Read();
-            var copy = target.CreateNativeReader(build, bodies, reader).Discover().Single();
+            var copy = DiscoverCopy(bodies);
 
             Assert.That(reader.LookupInfo, Does.Contain("g_CodeRegistration"));
             Assert.That(copy.Address, Is.EqualTo(0x8000));
@@ -132,8 +131,13 @@ namespace CodegenLens.Editor.Tests
             var bodies = reader.Resolver.Resolve(reader, method, default);
 
             Assert.That(bodies.Single().Identifier, Is.EqualTo("run"));
-            Assert.That(target.CreateNativeReader(build, bodies, reader).Discover().Single().Address,
-                Is.EqualTo(0x8000));
+            Assert.That(DiscoverCopy(bodies).Address, Is.EqualTo(0x8000));
+        }
+
+        private NativeCopy DiscoverCopy(SourceMethod[] bodies)
+        {
+            var native = target.CreateNativeReader(build, bodies, reader);
+            return native.Discover(native.Inspect(default), default).Single();
         }
 
         private sealed class Tools : ILlvmTools

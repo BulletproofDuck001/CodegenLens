@@ -23,7 +23,7 @@ namespace CodegenLens.Editor.Tests
         public void TearDown() => File.Delete(path);
 
         [Test]
-        public void KeepsNullSlotsAndTheAdjustorIndex()
+        public void ResolvesRegularAndAdjustedSlotsIncludingNullPointers()
         {
             using var image = new ElfImage(library, debug);
             using var metadata = new Il2CppMetadata(path);
@@ -35,10 +35,9 @@ namespace CodegenLens.Editor.Tests
             var rows = new GenericMethodResolver(image, metadata).Resolve(method).ToArray();
 
             Assert.That(rows.Length, Is.EqualTo(2));
-            Assert.That(rows[0].registration.Specification, Is.Zero);
+            Assert.That(rows[0].registration.Slot, Is.EqualTo(1));
             Assert.That(rows[0].address, Is.Null);
-            Assert.That(rows[1].registration.Specification, Is.EqualTo(2));
-            Assert.That(rows[1].registration.AdjustorThunk, Is.Zero);
+            Assert.That(rows[1].registration.Slot, Is.EqualTo(2));
             Assert.That(rows[1].address, Is.EqualTo(0x8000));
         }
 
@@ -56,7 +55,7 @@ namespace CodegenLens.Editor.Tests
 
             var rows = new GenericMethodResolver(image, metadata).Resolve(method).ToArray();
 
-            Assert.That(rows.Select(row => row.registration.Specification), Is.EqualTo(new[] { 0, 2 }));
+            Assert.That(rows.Select(row => row.registration.Slot), Is.EqualTo(new[] { 2, 2 }));
             Assert.That(rows.Select(row => row.address), Is.EqualTo(new ulong?[] { 0x8000, 0x8000 }));
         }
 
@@ -75,8 +74,8 @@ namespace CodegenLens.Editor.Tests
             method.GenericParameters.Add(new GenericParameter("T", method));
             var row = resolver.Resolve(method).Single();
 
-            Assert.That(row.registration.Specification, Is.EqualTo(1));
-            Assert.That(row.registration.MethodArguments, Is.EqualTo(1));
+            Assert.That(row.registration.Definition, Is.EqualTo(2));
+            Assert.That(row.registration.Slot, Is.EqualTo(slot));
             Assert.That(row.address, Is.EqualTo(address));
             Assert.Throws<OperationCanceledException>(() => resolver.Resolve(method, new CancellationToken(true)).ToArray());
         }

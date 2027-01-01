@@ -197,45 +197,34 @@ namespace CodegenLens.Editor
                 bool hasAdjustor = i >= regular.Count;
                 long entry = hasAdjustor ? adjusted.Row(i - regular.Count) : regular.Row(i);
                 int spec = RequiredIndex(entry, specWidth, specCount);
-                var specification = ReadSpecification(spec, instanceWidth, instanceCount);
+                int definition = ReadSpecification(spec, instanceWidth, instanceCount);
                 int slot = RequiredIndex(entry + specWidth, slotWidth, pointerCount);
                 int invoker = ReadIndex(entry + specWidth + slotWidth, invokerWidth);
                 if (invoker < -1 || invoker >= invokerCount)
                     throw new InvalidDataException("Invalid IL2CPP invoker index.");
-                int? adjustor = hasAdjustor
-                    ? RequiredIndex(entry + entrySize, adjustorWidth, adjusted.Count)
-                    : (int?)null;
-                yield return new GenericRegistration(specification.definition, spec, slot,
-                    specification.typeArguments, specification.methodArguments,
-                    invoker == -1 ? (int?)null : invoker, adjustor);
+                if (hasAdjustor)
+                    RequiredIndex(entry + entrySize, adjustorWidth, adjusted.Count);
+                yield return new GenericRegistration(definition, slot);
             }
         }
 
-        private (int definition, int? typeArguments, int? methodArguments) ReadSpecification(
-            int index, int instanceWidth, int instanceCount)
+        private int ReadSpecification(int index, int instanceWidth, int instanceCount)
         {
             var types = sections[(int)Section.TypeSpecs];
             var methods = sections[(int)Section.MethodSpecs];
-            var both = sections[(int)Section.CombinedSpecs];
-            int Method(long row) => RequiredIndex(row, methodWidth, Methods.Count);
-            int Arguments(long row) => RequiredIndex(row + methodWidth, instanceWidth, instanceCount);
-
+            long row;
             if (index < types.Count)
+                row = types.Row(index);
+            else if (index < types.Count + methods.Count)
+                row = methods.Row(index - types.Count);
+            else
             {
-                long row = types.Row(index);
-                return (Method(row), Arguments(row), null);
+                row = sections[(int)Section.CombinedSpecs].Row(index - types.Count - methods.Count);
+                RequiredIndex(row + methodWidth + instanceWidth, instanceWidth, instanceCount);
             }
 
-            index -= types.Count;
-            if (index < methods.Count)
-            {
-                long row = methods.Row(index);
-                return (Method(row), null, Arguments(row));
-            }
-
-            long combined = both.Row(index - methods.Count);
-            return (Method(combined), Arguments(combined),
-                RequiredIndex(combined + methodWidth + instanceWidth, instanceWidth, instanceCount));
+            RequiredIndex(row + methodWidth, instanceWidth, instanceCount);
+            return RequiredIndex(row, methodWidth, Methods.Count);
         }
 
         private string Name(long row)

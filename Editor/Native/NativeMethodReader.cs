@@ -34,9 +34,6 @@ namespace CodegenLens.Editor
             return info;
         }
 
-        public NativeCopy[] Discover(CancellationToken cancellation = default) =>
-            Discover(Inspect(cancellation), cancellation);
-
         public NativeCopy[] Discover(NativeBinaryInfo info, CancellationToken cancellation)
         {
             var copies = info.HasDebugInfo ? FindDebugCopies(info, cancellation) : Array.Empty<NativeCopy>();
