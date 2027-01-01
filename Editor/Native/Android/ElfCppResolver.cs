@@ -27,29 +27,31 @@ namespace CodegenLens.Editor
             build.RequireNativeFiles("Android ARM64");
             using var image = new ElfImage(build.Library, build.Symbols, cancellation);
             var methods = RegisteredMethods.Read(image, reader, method, cancellation);
-            return ReadBodies(image, reader, methods.ScanFunctions(image, reader), methods.Definition, cancellation);
+            return Resolve(image, methods, reader, cancellation);
         }
 
-        internal SourceMethod[] Resolve(ElfImage image, IEnumerable<ulong?> addresses, Il2CppMethodReader reader,
-            int? definition = null, CancellationToken cancellation = default)
+        internal SourceMethod[] Resolve(ElfImage image, RegisteredMethods methods, Il2CppMethodReader reader,
+            CancellationToken cancellation = default)
         {
             cancellation.ThrowIfCancellationRequested();
-            var targets = new HashSet<ulong>(addresses.Select(a => a.GetValueOrDefault()).Where(a => a != 0));
-            if (targets.Count == 0)
+            if (methods.Slots.Length == 0)
                 return Array.Empty<SourceMethod>();
-            return ReadBodies(image, reader, image.Functions(targets).ToArray(), definition, cancellation);
-        }
 
-        private SourceMethod[] ReadBodies(ElfImage image, Il2CppMethodReader reader,
-            (ulong address, ulong size, string name)[] functions, int? definition, CancellationToken cancellation)
-        {
+            var addresses = methods.Slots.Select(s => s.address).Distinct().ToArray();
+            var requested = new HashSet<ulong>(addresses);
+            requested.UnionWith(methods.Overloads.Select(o => o.address));
+            var symbols = image.Functions(requested).ToLookup(f => f.address);
+            foreach (var overload in methods.Overloads)
+                if (symbols[overload.address].Count() == 1)
+                    reader.RecordOverload(symbols[overload.address].First().name, overload.parameters);
+
+            var functions = addresses.SelectMany(address => symbols[address]).ToArray();
             if (functions.Length == 0)
                 return Array.Empty<SourceMethod>();
 
-            var addresses = functions.Select(f => f.address).Distinct().ToArray();
             var names = functions.Select(f => f.name).Distinct().ToArray();
-            var units = FindUnits(Tools, reader.Build.Symbols, addresses, cancellation);
-            var bodies = reader.ReadBySymbols(names, units, definition, cancellation);
+            var units = FindUnits(Tools, reader.Build.Symbols, addresses.Where(symbols.Contains).ToArray(), cancellation);
+            var bodies = reader.ReadBySymbols(names, units, methods.Definition, cancellation);
             if (bodies.Length > 0)
             {
                 BuildId = image.BuildId;

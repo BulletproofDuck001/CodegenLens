@@ -15,7 +15,6 @@ namespace CodegenLens.Editor
         public Guid PdbGuid { get; private set; }
         public uint PdbAge { get; private set; }
         public ulong ImageBase { get; private set; }
-        public bool UsedNameLookup { get; private set; }
         public bool SharedAddresses { get; private set; }
         public (ulong address, ulong size, string name)[] Functions { get; private set; }
 
@@ -24,7 +23,6 @@ namespace CodegenLens.Editor
             Tools = null;
             Functions = null;
             SharedAddresses = false;
-            UsedNameLookup = false;
             var build = reader.Build;
             build.RequireNativeFiles("Windows x86-64");
             using var file = new PeFile(build.Library);
@@ -50,57 +48,36 @@ namespace CodegenLens.Editor
                     return Array.Empty<SourceMethod>();
 
                 var functions = FindByName(reader, methods, image.FunctionSize, cancellation);
-                bool named = functions != null;
-                if (!named)
-                    functions = methods.ScanFunctions(image, reader);
-
-                var groups = functions.ToLookup(function => function.address);
+                var groups = functions.ToLookup(f => f.address);
                 string[] names = functions.Select(f => f.name).Distinct().ToArray();
-                if (methods.Slots.Any(s => !groups.Contains(s.address)) || names.Length < methods.Slots.Length)
-                    throw new InvalidDataException("The native PDB is missing registered function symbols.");
+                if (names.Length != functions.Length)
+                    throw new InvalidOperationException("Multiple registered slots have the same generated function name.");
 
-                bool shared = groups.Any(group => group.Select(f => f.name).Distinct().Skip(1).Any());
+                bool shared = groups.Count < functions.Length;
                 int? definition = methods.Definition;
-                bool legacy = methods.UsesNativeTables;
-                if (!definition.HasValue && (shared || (named && File.Exists(build.Metadata))))
+                if (!definition.HasValue && File.Exists(build.Metadata))
                 {
                     using var metadata = new Il2CppMetadata(build.Metadata);
-                    legacy = metadata.UsesNativeTables;
-                    if (!legacy)
+                    if (!metadata.UsesNativeTables)
                         definition = metadata.FindDefinition(method);
                 }
-
-                if (shared && legacy)
-                {
-                    if (!named)
-                    {
-                        var pointers = reader.ReadPointerNames(methods, cancellation);
-                        names = methods.Slots.Select(s => pointers[s.slot]).ToArray();
-                        foreach (var slot in methods.Slots)
-                            if (!groups[slot.address].Any(f => f.name == pointers[slot.slot]))
-                                throw new InvalidDataException("The generated pointer table disagrees with native symbols.");
-                    }
+                else if (shared && methods.UsesNativeTables)
                     definition = null;
-                }
 
                 var units = FindUnits(symbols, file.ImageBase, groups, cancellation);
                 var bodies = reader.ReadBySymbols(names, units, definition, cancellation,
                     shared ? methods.Slots.Length : (int?)null);
-                if (named && names.Any(name => !bodies.Any(body => body.Identifier == name)))
+                if (names.Any(name => !bodies.Any(body => body.Identifier == name)))
                     throw new InvalidDataException("The generated C++ does not match all registered functions.");
                 if (shared)
                     bodies = bodies.OrderBy(b => b.CppFileName, StringComparer.Ordinal).ThenBy(b => b.FirstLine).ToArray();
-                if (bodies.Length > 0)
-                {
-                    PdbGuid = file.PdbGuid;
-                    PdbAge = file.PdbAge;
-                    ImageBase = file.ImageBase;
-                    Tools = tools;
-                    SharedAddresses = shared || (named &&
-                        image.HasSharedAddress(new HashSet<ulong>(functions.Select(f => f.address))));
-                    Functions = functions;
-                    UsedNameLookup = named;
-                }
+
+                PdbGuid = file.PdbGuid;
+                PdbAge = file.PdbAge;
+                ImageBase = file.ImageBase;
+                Tools = tools;
+                SharedAddresses = shared || image.HasSharedAddress(new HashSet<ulong>(groups.Select(g => g.Key)));
+                Functions = functions;
                 return bodies;
             }
         }
@@ -108,36 +85,30 @@ namespace CodegenLens.Editor
         internal static (ulong address, ulong size, string name)[] FindByName(Il2CppMethodReader reader,
             RegisteredMethods methods, Func<string, ulong, ulong?> findSize, CancellationToken cancellation)
         {
-            try
-            {
-                var names = reader.ReadPointerNames(methods, cancellation);
-                var result = new (ulong, ulong, string)[methods.Slots.Length];
-                for (int i = 0; i < methods.Slots.Length; i++)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    var (slot, address) = methods.Slots[i];
-                    string name = names[slot];
-                    ulong? size = findSize(name, address);
-                    if (!size.HasValue)
-                        return null;
-                    result[i] = (address, size.Value, name);
-                }
-
-                foreach (var overload in methods.Overloads)
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    string name = names[overload.slot];
-                    if (findSize(name, overload.address).HasValue)
-                        reader.RecordOverload(name, overload.parameters);
-                }
-                return result;
-            }
-            catch (Exception error) when (error is IOException || error is InvalidDataException ||
-                error is UnauthorizedAccessException)
+            cancellation.ThrowIfCancellationRequested();
+            var names = reader.ReadPointerNames(methods, cancellation);
+            var result = new (ulong, ulong, string)[methods.Slots.Length];
+            for (int i = 0; i < methods.Slots.Length; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                return null;
+                var (slot, address) = methods.Slots[i];
+                string name = names[slot];
+                ulong? size = findSize(name, address);
+                if (!size.HasValue)
+                    throw new InvalidOperationException(
+                        $"The native PDB could not verify the function at IL2CPP slot {slot} (0x{address:x}). " +
+                        "Check that the generated C++, GameAssembly.dll and GameAssembly.pdb belong to the same build.");
+                result[i] = (address, size.Value, name);
             }
+
+            foreach (var overload in methods.Overloads)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                string name = names[overload.slot];
+                if (findSize(name, overload.address).HasValue)
+                    reader.RecordOverload(name, overload.parameters);
+            }
+            return result;
         }
 
         private static ISet<string> FindUnits(DiaSession symbols, ulong imageBase,

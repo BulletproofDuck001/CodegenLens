@@ -76,16 +76,15 @@ namespace CodegenLens.Editor.Tests
         [TestCase("Unused,\n NULL,")]
         [TestCase("Unused,\n nullptr,")]
         [TestCase("Unused,\n 0,")]
-        public void RequestsTheFullScanForUnavailableOrIncompleteTables(string rows)
+        public void RejectsUnavailableOrIncompleteTablesBeforeQueryingThePdb(string rows)
         {
             if (rows != null)
                 WriteOrdinary(rows);
             var methods = new RegisteredMethods(new[] { (1, 0x1000UL) });
 
-            var functions = PeCppResolver.FindByName(reader, methods,
-                (name, address) => throw new Exception("Unexpected PDB lookup."), default);
-
-            Assert.That(functions, Is.Null);
+            var error = rows == null ? typeof(FileNotFoundException) : typeof(InvalidDataException);
+            Assert.Throws(error, () => PeCppResolver.FindByName(reader, methods,
+                (name, address) => throw new Exception("Unexpected PDB lookup."), default));
         }
 
         [Test]
@@ -94,19 +93,21 @@ namespace CodegenLens.Editor.Tests
             WriteOrdinary(" A,\n B,\n C,");
             var methods = new RegisteredMethods(new[] { (0, 0x1000UL), (2, 0x2000UL) });
 
-            var functions = PeCppResolver.FindByName(reader, methods,
-                (name, address) => address == 0x1000 ? 32UL : (ulong?)null, default);
+            var error = Assert.Throws<InvalidOperationException>(() => PeCppResolver.FindByName(reader, methods,
+                (name, address) => address == 0x1000 ? 32UL : (ulong?)null, default));
 
-            Assert.That(functions, Is.Null);
+            StringAssert.Contains("slot 2", error.Message);
+            StringAssert.Contains("0x2000", error.Message);
         }
 
         [Test]
-        public void CancellationDoesNotStartTheFullScan()
+        public void CancellationStopsBeforeQueryingThePdb()
         {
             WriteOrdinary(" A,\n B,\n C,");
             var methods = new RegisteredMethods(new[] { (0, 0x1000UL) });
             Assert.Throws<OperationCanceledException>(() =>
-                PeCppResolver.FindByName(reader, methods, (name, address) => 4, new CancellationToken(true)));
+                PeCppResolver.FindByName(reader, methods, (name, address) => throw new Exception("Unexpected PDB lookup."),
+                    new CancellationToken(true)));
         }
     }
 }

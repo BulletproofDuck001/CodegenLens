@@ -10,7 +10,7 @@
 - Enable `EmitSourceMapping` for future builds and see when an existing build lacks source mappings.
 - Compare generic specializations, standalone functions and copies inlined into callers.
 - Find Android ARM64 and Windows x86-64 method bodies through native IL2CPP registration, including methods on generic types and shared implementations across the tested Unity 2020.3 through 6.7 builds.
-- Look up Windows functions by generated name and registered address to avoid scanning the entire PDB on each selection. Keep distinct C++ bodies when the linker gives them the same address.
+- Look up Windows functions by generated name and registered address. Report mismatches without scanning the full PDB. Keep distinct C++ bodies when the linker gives them the same address.
 - Click an instruction to inspect its operands, see what it reads and writes, and follow nearby register and flag dependencies.
 
 ### Known limitations

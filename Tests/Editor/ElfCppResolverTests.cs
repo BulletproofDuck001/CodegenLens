@@ -37,6 +37,9 @@ namespace CodegenLens.Editor.Tests
         private static string Body(string name, int definition = 42) =>
             $"// Method Definition Index: {definition}\nIL2CPP_EXTERN_C int {name} ()\n{{\n    return 1;\n}}\n";
 
+        private static RegisteredMethods Slots(params ulong[] addresses) =>
+            new RegisteredMethods(addresses.Select((address, index) => (index, address)).ToArray(), 42);
+
         [Test]
         public void UsesDwarfFilesFirstAndReadsEveryAliasOnlyOnce()
         {
@@ -48,7 +51,7 @@ namespace CodegenLens.Editor.Tests
             var tools = new Tools("GenericMethods__5.cpp:9", "Generics.cpp:3");
             using var image = new ElfImage(library, debug);
 
-            var bodies = new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8000, null, 0x8000 }, reader, 42);
+            var bodies = new ElfCppResolver(tools).Resolve(image, Slots(0x8000, 0x8000), reader);
 
             Assert.That(tools.Calls, Is.EqualTo(1));
             Assert.That(tools.Arguments, Is.EqualTo(new[] { "-is", "-e", reader.Build.Symbols, "0x8000" }));
@@ -70,7 +73,7 @@ namespace CodegenLens.Editor.Tests
             var tools = new Tools("Wrong.cpp:2", "Missing.cpp:1", "??:0");
             using var image = new ElfImage(library, debug);
 
-            var bodies = new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8000 }, reader, 42);
+            var bodies = new ElfCppResolver(tools).Resolve(image, Slots(0x8000), reader);
 
             Assert.That(bodies.Single(b => b.Identifier == "run").CppFileName, Is.EqualTo("Example__7.cpp"));
             Assert.That(bodies.Any(b => b.Identifier == "alias"), Is.False);
@@ -108,7 +111,7 @@ namespace CodegenLens.Editor.Tests
             using var image = new ElfImage(library, debug);
             var tools = new Tools("Main.cpp:3", "Caller.cpp:1");
 
-            var bodies = new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8000 }, reader);
+            var bodies = new ElfCppResolver(tools).Resolve(image, Slots(0x8000), reader);
 
             Assert.That(bodies.Single(b => b.Identifier == "run_inline").CppFileName, Is.EqualTo("Caller.cpp"));
         }
@@ -119,12 +122,12 @@ namespace CodegenLens.Editor.Tests
             File.WriteAllText(Path.Combine(reader.Build.Cpp, "..", "Outside.cpp"), Body("run"));
             Write("Generics__4.cpp", Body("alias"));
             using var image = new ElfImage(library, debug);
-            var addresses = new ulong?[] { 0x8000 };
+            var methods = Slots(0x8000);
             var unavailable = new Tools { Failure = new InvalidOperationException("Missing NDK") };
 
             foreach (var tools in new[] { null, unavailable, new Tools("../Outside.cpp:2", "??:0") })
             {
-                var body = new ElfCppResolver(tools).Resolve(image, addresses, reader).Single();
+                var body = new ElfCppResolver(tools).Resolve(image, methods, reader).Single();
                 Assert.That(body.Identifier, Is.EqualTo("alias"));
                 Assert.That(body.CppFileName, Is.EqualTo("Generics__4.cpp"));
             }
@@ -137,8 +140,8 @@ namespace CodegenLens.Editor.Tests
             var tools = new Tools();
             using var image = new ElfImage(library, debug);
 
-            Assert.That(new ElfCppResolver(tools).Resolve(image, new ulong?[] { null, 0 }, reader), Is.Empty);
-            Assert.That(new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8008 }, reader), Is.Empty);
+            Assert.That(new ElfCppResolver(tools).Resolve(image, Slots(), reader), Is.Empty);
+            Assert.That(new ElfCppResolver(tools).Resolve(image, Slots(0x8008), reader), Is.Empty);
             Assert.That(tools.Calls, Is.Zero);
         }
 
@@ -150,7 +153,7 @@ namespace CodegenLens.Editor.Tests
             using var image = new ElfImage(library, debug);
 
             Assert.Throws<OperationCanceledException>(() =>
-                new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8000 }, reader));
+                new ElfCppResolver(tools).Resolve(image, Slots(0x8000), reader));
         }
 
         private sealed class Tools : ILlvmTools

@@ -56,21 +56,5 @@ namespace CodegenLens.Editor
             }
             return new RegisteredMethods(new[] { (slot, selected.Value) }, overloads: overloads.ToArray());
         }
-
-        public (ulong address, ulong size, string name)[] ScanFunctions(IRegistrationImage image, Il2CppMethodReader reader)
-        {
-            if (Slots.Length == 0)
-                return Array.Empty<(ulong, ulong, string)>();
-
-            var addresses = Slots.Select(s => s.address).Distinct().ToArray();
-            var requested = new HashSet<ulong>(addresses);
-            requested.UnionWith(Overloads.Select(o => o.address));
-            var functions = image.Functions(requested).ToLookup(f => f.address);
-            foreach (var overload in Overloads)
-                if (functions[overload.address].Count() == 1)
-                    reader.RecordOverload(functions[overload.address].First().name, overload.parameters);
-
-            return addresses.SelectMany(address => functions[address]).ToArray();
-        }
     }
 }

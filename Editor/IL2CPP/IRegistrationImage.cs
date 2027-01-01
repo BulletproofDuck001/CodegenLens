@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace CodegenLens.Editor
 {
     internal interface IRegistrationImage
@@ -10,7 +8,6 @@ namespace CodegenLens.Editor
         ulong ReadPointer(ulong address);
         string ReadString(ulong address);
         void ValidateFunction(ulong address);
-        IEnumerable<(ulong address, ulong size, string name)> Functions(ISet<ulong> addresses);
     }
 
     internal static class RegistrationImageExtensions

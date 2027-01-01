@@ -273,7 +273,7 @@ Codegen Lens checks the open project's `Library` folder. It uses the Bee build w
 
 On Bee builds, the Windows reader also uses `Bee/artifacts/WinPlayerBuildProgram/il2cppOutput/data/Metadata/global-metadata.dat` for generic methods and to distinguish ordinary methods that share machine code. If this lookup is unavailable, Codegen Lens tries the generated tables.
 
-Codegen Lens reads the generated function name and the address in `GameAssembly.dll` from the same IL2CPP slot. It looks up that name in the PDB and checks the address. If a name is missing or cannot be verified, it scans the full PDB for functions at the registered addresses.
+Codegen Lens reads the generated function name and the address in `GameAssembly.dll` from the same IL2CPP slot. The PDB must identify that name at the registered address. If verification fails, Codegen Lens reports the slot and address. Check that the generated C++, `GameAssembly.dll` and `GameAssembly.pdb` come from the same build. If the PDB is missing entirely, the generated tables can still provide C++.
 
 The Windows linker can give several C++ functions the same address. You can select each matching body in the **C++** header. The native pane may show identical instructions for several choices, while only one has matching PDB lines. Codegen Lens highlights instructions only when the PDB points to the selected C++ body.
 

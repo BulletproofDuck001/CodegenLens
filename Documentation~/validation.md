@@ -50,11 +50,11 @@ For each patch we built a fresh Windows x86-64 player and ran the 156 package te
 | 6000.7.0f1 | 38 / 38 | 48 | 9 | 32,022 |
 | **Total** | **266 / 266** | **346** | **59** | **178,029** |
 
-All 266 selections succeeded without a full PDB scan. In separate checks on each build, we removed the pointer table or substituted a name from another address. The full scan recovered the expected ordinary function in all 14 cases.
+All 266 selections returned the same 346 C++ bodies after removing the full PDB scan. On each patch we tested a missing assembly pointer table, a wrong ordinary function name and one wrong generic specialization. All 21 cases stopped without displaying the wrong method or a partial set of native results. In a fourth check with only the native PDB missing, all seven builds still returned the expected C++ body.
 
-For every non-null ordinary and generic slot, we checked that a full PDB scan contained the same name, address and size. All 178,029 slots above and 574,284 slots from two larger Windows builds matched. This measures symbol resolution. Line highlighting still depends on the debug records for each body.
+For every non-null ordinary and generic slot, a separate test program compared the name, address and size with the previous reader's full PDB scan. All 178,029 slots above and 574,284 slots from two larger Windows builds matched. This measures symbol resolution. Line highlighting still depends on the debug records for each body.
 
-In one of the larger builds, 38 selections in forward and reverse order returned the same 65 C++ bodies and native ranges in each pass. Mean time per selection fell from 1,862 ms with a full PDB scan to 373 ms with name and address lookup. A separate run during other builds averaged 409 ms. These times cover `Il2CppMethodReader.Read` and exclude disassembly, inline discovery and rendering.
+In one of the larger builds, 38 selections in forward and reverse order returned the same 65 C++ bodies and native ranges in each pass. Mean time per selection was 1,862 ms with the original full PDB scan, 373 ms with name and address lookup and 383 ms on the repeat run after removing the scan fallback. These times cover `Il2CppMethodReader.Read` and exclude disassembly, inline discovery and rendering.
 
 ## Earlier timings before Windows lookup by name and address
 

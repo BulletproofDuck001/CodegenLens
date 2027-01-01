@@ -75,6 +75,8 @@ namespace CodegenLens.Editor
 
         public IEnumerable<Handle> Symbols(string name, int tag)
         {
+            if (string.IsNullOrEmpty(name))
+                throw new ArgumentException("A PDB symbol name is required.", nameof(name));
             Check(session.Call<FindChildren>(8)(session.Pointer, global.Pointer, tag, name, 1, out var items));
             return Enumerate(items);
         }

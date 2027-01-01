@@ -70,25 +70,6 @@ namespace CodegenLens.Editor
             return size;
         }
 
-        public IEnumerable<(ulong address, ulong size, string name)> Functions(ISet<ulong> addresses)
-        {
-            foreach (var symbol in symbols.Functions(null))
-            {
-                cancellation.ThrowIfCancellationRequested();
-                uint rva = symbol.SymbolRva;
-                if (rva == 0 || !addresses.Contains(file.ImageBase + rva))
-                    continue;
-
-                ulong size = symbol.Length;
-                string name = symbol.SymbolName;
-                if (size == 0 || name.Length == 0)
-                    continue;
-                ulong address = file.Address(rva);
-                ValidateRange(address, size);
-                yield return (address, size, name);
-            }
-        }
-
         public bool HasSharedAddress(ISet<ulong> addresses)
         {
             var registration = new Il2CppCodeRegistration(this);
