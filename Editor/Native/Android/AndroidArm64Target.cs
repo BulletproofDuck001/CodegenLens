@@ -5,6 +5,13 @@ namespace CodegenLens.Editor
 {
     internal sealed class AndroidArm64Target : CodegenTarget
     {
+        private readonly ILlvmTools tools;
+
+        public AndroidArm64Target(ILlvmTools tools = null)
+        {
+            this.tools = tools;
+        }
+
         public override BuildTarget PlayerTarget => BuildTarget.Android;
         public override string Architecture => "ARM64";
         public override InstructionGuide CreateGuide(SourceMethod method) => new Arm64Guide(method);
@@ -26,15 +33,23 @@ namespace CodegenLens.Editor
                 Path.Combine(native, "libil2cpp.so"), Path.Combine(native, "libil2cpp.dbg.so"));
         }
 
-        public override NativeMethodReader CreateNativeReader(BuildLayout build, SourceMethod[] bodies,
-            Il2CppMethodReader inlineReader = null)
+        private ILlvmTools EditorTools()
         {
             string player = BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, PlayerTarget)
                 ? BuildPipeline.GetPlaybackEngineDirectory(PlayerTarget, BuildOptions.None)
                 : null;
-            var tools = new NdkTools(player);
+            return new NdkTools(player);
+        }
+
+        public override IBinaryMethodResolver CreateMethodResolver() => new ElfCppResolver(tools ?? EditorTools());
+
+        public override NativeMethodReader CreateNativeReader(BuildLayout build, SourceMethod[] bodies,
+            Il2CppMethodReader inlineReader = null)
+        {
+            var resolver = inlineReader?.Resolver as ElfCppResolver;
+            var tools = resolver?.Tools ?? this.tools ?? EditorTools();
             return new NativeMethodReader(bodies,
-                new ElfBinaryReader(tools, build, "ELF64", "AArch64", Label),
+                new ElfBinaryReader(tools, build, "ELF64", "AArch64", Label, resolver),
                 new DwarfDebugInfoReader(tools, build.Symbols, inlineReader),
                 new Arm64Disassembler(tools, build.Library));
         }

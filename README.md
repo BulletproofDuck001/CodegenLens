@@ -254,7 +254,8 @@ Codegen Lens displays project-relative paths in source markers, file tooltips an
 
 - The player PDB identifies the method and validates the source. Codegen Lens resolves the corresponding definition in the linked assembly. For async methods, iterators and coroutines it follows the portable PDB's link to `MoveNext` when available.
 - The method list includes expression-bodied properties and individual accessors such as `Thrust.get` and `Thrust.set`.
-- For generic overloads and same-named classes, the reader checks IL2CPP's definition index, Unity source markers or a qualified generated signature. Shared definitions can serve several type arguments. If the build lacks enough information to identify the definition, Codegen Lens reports the ambiguity.
+- On Android ARM64, Codegen Lens first tries the native IL2CPP registration tables. With Unity 6.7 metadata, this also finds methods on generic types and fully shared bodies that have no declaration in the selected assembly's generated file. Pick a specialization from the **C++** header. Names come from the IL2CPP symbols, so `Single` means C# `float` and `Int32` means `int`.
+- Windows and Android builds without usable registration data use the generated C++ tables. This lookup can miss specializations. Hover over the **C++** header to see how Codegen Lens found the body and why it fell back, if applicable.
 - An inline definition can live in the caller's C++ file. Selecting that native copy switches to the corresponding C++ body.
 
 ## Windows x86-64 inputs
@@ -297,6 +298,8 @@ All paths below are relative to the open project's `Library` directory. Codegen 
 | Generated C++ | `Il2cppBuildCache/Android/arm64-v8a/il2cppOutput` | `Bee/artifacts/Android/il2cppOutput/cpp` |
 | Linked DLLs and PDBs | `PlayerDataCache/Android/Data/Managed` | `Bee/artifacts/Android/ManagedStripped` or its `arm64` subfolder |
 | Native files | `Il2cppBuildCache/Android/arm64-v8a/Native/arm64-v8a` | `Bee/artifacts/Android/il2cppOutput/build/arm64-v8a` |
+
+For generic method lookup on Unity 6.7, the reader also looks for `Bee/artifacts/Android/il2cppOutput/build/arm64-v8a/Data/Metadata/global-metadata.dat`. Unity generates this file during the build. Ordinary methods can use native registration without it.
 
 On newer Editors the reader checks player DLLs and PDBs in `Bee/PlayerScriptAssemblies` when available. On Unity 2021.3 it uses the retained linked pair after Unity cleans up the player assemblies.
 

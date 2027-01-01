@@ -79,15 +79,15 @@ If no instructions light up, check the pane headers. Unity may have omitted a so
 
 1. `FindPlayerMethod` checks the name and looks for a PDB sequence point inside the selected file, line and column range. It handles compiler-generated state machines, checks the source checksum and rejects ambiguous matches.
 2. `FindStrippedMethod` matches the declaring type, full signature and number of generic parameters in the stripped DLL. Stripping can remove methods and change row numbers. Builds that supply symbols and definitions in a single DLL reuse the original method.
-3. `MethodSlot` reads Mono.Cecil's `MetadataToken.RID` from the stripped method. A MethodDef row starts at 1 and the table starts at 0, so row 22 maps to slot 21. For ordinary methods, `ReadPointer` reads that slot in `s_methodPointers` in `<assembly>_CodeGen.c`. A null pointer still occupies a slot. The reader also records parameter counts for same-name overloads used in inline caller labels.
-4. For a generic method, `ReadGenericMethods` searches for emitted specializations and uses available definition indices, source markers or declaration metadata to distinguish definitions. `DefinitionIndex` translates a known pointer-table offset to the generated definition index. The C++ selector lists the bodies that matched.
+3. `MethodSlot` reads Mono.Cecil's `MetadataToken.RID` from the stripped method. A MethodDef row starts at 1 and the table starts at 0, so row 22 maps to slot 21. For Android ARM64, `AndroidArm64Target.CreateMethodResolver` supplies an [ElfCppResolver](../Editor/Native/Android/ElfCppResolver.cs) for the current selection. It reads the module's native slot for an ordinary method, or follows generic registrations for a generic method or a member of a generic type.
+4. On Windows, or if native registration is unavailable, unsupported or yields no C++ body, `ReadGeneratedTables` opens `<assembly>_CodeGen.c`. `ReadPointer` reads the ordinary slot in `s_methodPointers`. `ReadGenericMethods` checks declarations against definition indexes, source markers or a qualified generated signature. This fallback may find fewer bodies. The C++ header tooltip reports the lookup used.
 5. `FindBodies` extracts each definition and its original C++ line numbers. `RelatedBodies` pairs a function with its `_inline` definition. `NativeSymbols` supplies both platform readers with the distinct symbols to query. `ReadInlineBody` can retrieve a definition from a caller's generated file.
 
 The managed PDB identifies the method and document. [UnitySourceMap.cs](../Editor/IL2CPP/UnitySourceMap.cs) supplies the C# to C++ line associations. `Apply` collects consecutive `//<source_info:path:line>` markers for the selected file and method, then associates them with following code until another group starts. Blank lines, comments, braces, preprocessor lines and IL labels do not receive links. Missing markers leave the C# link unavailable.
 
 ### Reading IL2CPP metadata
 
-[Il2CppMetadata.cs](../Editor/IL2CPP/Il2CppMetadata.cs) reads Unity 6.7 metadata version 112 through a read-only memory map. The Editor window still uses the C++ lookup described above. Opening the window does not require the metadata file.
+[Il2CppMetadata.cs](../Editor/IL2CPP/Il2CppMetadata.cs) reads Unity 6.7 metadata version 112 through a read-only memory map. The Android resolver opens this file only for generic definitions. If the file is missing, the Editor can still try the generated tables.
 
 `BuildLayout.Metadata` gives the expected Bee path relative to the target's `il2cppOutput` directory.
 
@@ -124,13 +124,13 @@ A specification identifies a method definition and the argument lists for its de
 | --- | --- |
 | [AndroidArm64Target.cs](../Editor/Native/Android/AndroidArm64Target.cs) | Locates Bee output under `Android` and falls back to the legacy Android cache when appropriate. Wires up the readers for `libil2cpp.so` and `libil2cpp.dbg.so`. |
 | [NdkTools.cs](../Editor/Native/Android/NdkTools.cs) | Implements `ILlvmTools`. Checks the bundled NDK when Android Build Support is installed, then `ANDROID_NDK_ROOT` and `ANDROID_NDK_HOME`. Uses the first complete set of LLVM tools. |
-| [ElfBinaryReader.cs](../Editor/Native/Android/ElfBinaryReader.cs) | Uses `llvm-readelf` to check ELF64, AArch64, matching build IDs and available debug sections. `llvm-nm` streams the symbol table and retains only matches for the selected method. |
+| [ElfBinaryReader.cs](../Editor/Native/Android/ElfBinaryReader.cs) | Uses `llvm-readelf` to check ELF64, AArch64, matching build IDs and available debug sections. Reuses registered function addresses and sizes when the build ID still matches. Falls back to `llvm-nm` for bodies found through the generated tables. |
 | [DwarfDebugInfoReader.cs](../Editor/Native/Android/DwarfDebugInfoReader.cs) | Reads functions, inline parents and address intervals with `llvm-dwarfdump`. Uses `llvm-addr2line` in batches and accepts lines from the selected function's frame, C++ file and body range. |
 | [Arm64Disassembler.cs](../Editor/Native/Android/Arm64Disassembler.cs) | Uses `llvm-objdump` on the player library. Checks four-byte alignment and verifies that decoding reaches the end of each requested range. |
 
 #### Reading an Android ELF image directly
 
-The Editor still uses `ElfBinaryReader` and the NDK tools above. The following classes expose a separate, read-only path for inspecting a matching pair of Android ARM64 files.
+The Android reader opens a matching ELF pair for the selected C# method, then closes the files after reading the C++ bodies. It retains the matching names, addresses, sizes and build ID for that selection. When the user switches C++ bodies, `MethodInspection.SelectBody` passes the same reader to the native lookup. A different build ID requires a fresh selection.
 
 1. [ElfImage.cs](../Editor/Native/Android/ElfImage.cs) opens `libil2cpp.so` and `libil2cpp.dbg.so` and checks their GNU build IDs. Keep the image open while enumerating symbols and dispose it after the lookup.
 2. [ElfFile.cs](../Editor/Native/Android/ElfFile.cs) maps each file read-only. Section headers locate the symbol, string and relocation tables. Program headers describe how each loadable segment maps to the file. Within a segment, `file offset = segment file offset + (address − segment virtual address)`. Reads must fit in the bytes stored on disk.
@@ -141,7 +141,7 @@ The reader requires sorted leading ARM64 relative relocations. It rejects packed
 
 #### Finding an ordinary method by its stripped row
 
-[OrdinaryMethodResolver.cs](../Editor/IL2CPP/OrdinaryMethodResolver.cs) connects the stripped Cecil module to an open `ElfImage`. This lookup needs no generated C++ files or `global-metadata.dat`. The Editor window continues to use the generated C++ lookup described above.
+[OrdinaryMethodResolver.cs](../Editor/IL2CPP/OrdinaryMethodResolver.cs) connects the stripped Cecil module to an open `ElfImage`. This lookup needs no generated C++ files or `global-metadata.dat`.
 
 ```csharp
 using var image = new ElfImage(build.Library, build.Symbols, cancellation);
@@ -156,7 +156,7 @@ ulong? address = resolver.Resolve(strippedMethod);
 
 #### Finding generic method bodies
 
-A generic definition can have several compiled bodies. Its ordinary method slot can be null even when those bodies exist. [GenericMethodResolver.cs](../Editor/IL2CPP/GenericMethodResolver.cs) handles generic methods and members of generic types in Unity 6.7 Android ARM64 builds. Like the ordinary binary resolver, it runs independently of the Editor window.
+A generic definition can have several compiled bodies. Its ordinary method slot can be null even when those bodies exist. [GenericMethodResolver.cs](../Editor/IL2CPP/GenericMethodResolver.cs) handles generic methods and members of generic types in Unity 6.7 Android ARM64 builds.
 
 ```csharp
 using var image = new ElfImage(build.Library, build.Symbols, cancellation);
@@ -173,16 +173,12 @@ An empty result means there are no registrations for that definition. A registra
 
 #### Finding generated C++ by native address
 
-[ElfCppResolver.Resolve](../Editor/Native/Android/ElfCppResolver.cs) accepts addresses from either binary resolver. The Editor window still uses the lookup in section 3.
+[MethodInspection.Load](../Editor/Inspection/MethodInspection.cs) creates the reader on the Editor thread so the Android target can locate its playback engine safely. `EditorLookup` runs `Read` in the background. The reader resolves the stripped definition and passes it to [ElfCppResolver.Resolve](../Editor/Native/Android/ElfCppResolver.cs).
 
 ```csharp
 var reader = new Il2CppMethodReader(file, project, sourceMethod, CodegenTarget.Android);
-var addresses = matches.Select(match => match.address);
-var bodies = ElfCppResolver.Resolve(image, addresses, reader, tools,
-    metadata.FindDefinition(strippedMethod), cancellation);
+var bodies = reader.Read(cancellation);
 ```
-
-For an ordinary method, pass `new[] { address }` and omit the optional definition index if metadata is unavailable.
 
 1. Look up the distinct nonzero addresses in one `ElfImage.Functions` scan. Keep every symbol at a shared address. The original registrations remain available to the caller.
 2. Ask the NDK's `llvm-addr2line` for the C++ filenames at those addresses, including inline frames. A line can point to a brace or an instruction inside a method, so it only helps choose which files to open first.

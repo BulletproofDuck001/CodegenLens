@@ -4,13 +4,54 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Mono.Cecil;
 
 namespace CodegenLens.Editor
 {
-    internal static class ElfCppResolver
+    internal sealed class ElfCppResolver : IBinaryMethodResolver
     {
-        public static SourceMethod[] Resolve(ElfImage image, IEnumerable<ulong?> addresses,
-            Il2CppMethodReader reader, ILlvmTools tools, int? definition = null, CancellationToken cancellation = default)
+        public readonly ILlvmTools Tools;
+        public string BuildId { get; private set; }
+        public (ulong address, ulong size, string name)[] Functions { get; private set; }
+
+        public ElfCppResolver(ILlvmTools tools)
+        {
+            Tools = tools;
+        }
+
+        public SourceMethod[] Resolve(Il2CppMethodReader reader, MethodDefinition method, CancellationToken cancellation)
+        {
+            BuildId = null;
+            Functions = null;
+            var build = reader.Build;
+            build.RequireNativeFiles("Android ARM64");
+            using var image = new ElfImage(build.Library, build.Symbols, cancellation);
+            if (method.HasGenericParameters || method.DeclaringType.HasGenericParameters)
+            {
+                if (!File.Exists(build.Metadata))
+                    throw new FileNotFoundException("Generic registration needs global-metadata.dat from this build.");
+
+                using var metadata = new Il2CppMetadata(build.Metadata);
+                var resolver = new GenericMethodResolver(image, metadata);
+                var addresses = resolver.Resolve(method, cancellation).Select(row => row.address);
+                return Resolve(image, addresses, reader, metadata.FindDefinition(method), cancellation);
+            }
+
+            var ordinary = new OrdinaryMethodResolver(image, method.Module);
+            var overloads = new Dictionary<ulong, int>();
+            foreach (var sibling in method.DeclaringType.Methods)
+            {
+                if (sibling == method || sibling.Name != method.Name || sibling.HasGenericParameters)
+                    continue;
+                var address = ordinary.Resolve(sibling);
+                if (address.HasValue)
+                    overloads[address.Value] = sibling.Parameters.Count;
+            }
+            return Resolve(image, new[] { ordinary.Resolve(method) }, reader, null, cancellation, overloads);
+        }
+
+        internal SourceMethod[] Resolve(ElfImage image, IEnumerable<ulong?> addresses, Il2CppMethodReader reader,
+            int? definition = null, CancellationToken cancellation = default, Dictionary<ulong, int> overloads = null)
         {
             cancellation.ThrowIfCancellationRequested();
             var targets = addresses.Select(address => address.GetValueOrDefault())
@@ -18,13 +59,28 @@ namespace CodegenLens.Editor
             if (targets.Length == 0)
                 return Array.Empty<SourceMethod>();
 
-            var functions = image.Functions(new HashSet<ulong>(targets)).ToLookup(f => f.address, f => f.name);
-            var symbols = targets.SelectMany(address => functions[address]).Distinct().ToArray();
+            var requested = new HashSet<ulong>(targets);
+            if (overloads != null)
+                requested.UnionWith(overloads.Keys);
+            var functions = image.Functions(requested).ToLookup(f => f.address);
+            if (overloads != null)
+                foreach (var pair in overloads)
+                    foreach (var function in functions[pair.Key])
+                        reader.RecordOverload(function.name, pair.Value);
+
+            var selected = targets.SelectMany(address => functions[address]).ToArray();
+            var symbols = selected.Select(f => f.name).Distinct().ToArray();
             if (symbols.Length == 0)
                 return Array.Empty<SourceMethod>();
 
-            var units = FindUnits(tools, reader.Build.Symbols, targets, cancellation);
-            return reader.ReadBySymbols(symbols, units, definition, cancellation);
+            var units = FindUnits(Tools, reader.Build.Symbols, targets, cancellation);
+            var bodies = reader.ReadBySymbols(symbols, units, definition, cancellation);
+            if (bodies.Length > 0)
+            {
+                BuildId = image.BuildId;
+                Functions = selected;
+            }
+            return bodies;
         }
 
         private static ISet<string> FindUnits(ILlvmTools tools, string debug, ulong[] targets,

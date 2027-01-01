@@ -8,6 +8,11 @@ using Mono.Cecil;
 
 namespace CodegenLens.Editor
 {
+    internal interface IBinaryMethodResolver
+    {
+        SourceMethod[] Resolve(Il2CppMethodReader reader, MethodDefinition method, CancellationToken cancellation);
+    }
+
     internal sealed class Il2CppMethodReader : SourceMethodReader
     {
         private const string InlineSuffix = "_inline";
@@ -19,6 +24,10 @@ namespace CodegenLens.Editor
         private readonly SourceMethod sourceMethod;
         private readonly Dictionary<string, int> overloads = new Dictionary<string, int>();
         public int ParameterCount { get; private set; }
+        public IBinaryMethodResolver Resolver { get; }
+        public string LookupInfo { get; private set; }
+
+        internal void RecordOverload(string symbol, int parameters) => overloads[BaseSymbol(symbol)] = parameters;
 
         public int? OverloadParameterCount(string symbol)
         {
@@ -32,6 +41,7 @@ namespace CodegenLens.Editor
             this.target = target ?? CodegenTarget.Current;
             layout = new Lazy<BuildLayout>(() => this.target.LocateBuild(project));
             this.sourceMethod = sourceMethod;
+            Resolver = this.target.CreateMethodResolver();
         }
 
         public static bool IsInline(string symbol) => symbol.EndsWith(InlineSuffix, StringComparison.Ordinal);
@@ -74,13 +84,11 @@ namespace CodegenLens.Editor
             if (missing != null)
                 throw new InvalidDataException(missing);
 
-            string cpp = Build.Cpp;
             string assembly = Source.AssemblyName;
             var dll = assembly + ".dll";
             var stripped = Path.Combine(Build.Stripped, dll);
             var player = Build.Player == null ? stripped : Path.Combine(Build.Player, dll);
-            var table = Path.Combine(cpp, assembly + "_CodeGen.c");
-            string missingFile = new[] { player, stripped, table }.FirstOrDefault(path => !File.Exists(path));
+            string missingFile = new[] { player, stripped }.FirstOrDefault(path => !File.Exists(path));
             if (missingFile != null)
                 throw new InvalidDataException($"No IL2CPP output for {assembly} in the {target.Label} build. " +
                     $"Check that the player includes this assembly and rebuild.\n\nMissing file\n{missingFile}");
@@ -98,6 +106,43 @@ namespace CodegenLens.Editor
             using var strippedModule = player == stripped ? null : ModuleDefinition.ReadModule(stripped);
             var strippedMethod = ManagedMethodResolver.FindStrippedMethod(playerMethod, strippedModule ?? playerModule);
 
+            LookupInfo = null;
+            if (Resolver != null)
+            {
+                try
+                {
+                    var resolved = Resolver.Resolve(this, strippedMethod, cancellation);
+                    if (resolved.Length > 0)
+                    {
+                        LookupInfo = "Method found through native IL2CPP registration.";
+                        return resolved;
+                    }
+                    LookupInfo = "No generated body matched the registered native functions.";
+                }
+                catch (Exception error) when (error is IOException || error is InvalidDataException ||
+                    error is UnauthorizedAccessException || error is NotSupportedException)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    LookupInfo = error.Message;
+                }
+                overloads.Clear();
+            }
+
+            cancellation.ThrowIfCancellationRequested();
+            return ReadGeneratedTables(strippedMethod, cancellation);
+        }
+
+        private SourceMethod[] ReadGeneratedTables(MethodDefinition strippedMethod, CancellationToken cancellation)
+        {
+            string cpp = Build.Cpp;
+            string assembly = Source.AssemblyName;
+            var table = Path.Combine(cpp, assembly + "_CodeGen.c");
+            if (!File.Exists(table))
+                throw new InvalidDataException((LookupInfo == null ? "" : LookupInfo + "\n\n") +
+                    $"Missing IL2CPP method table for {assembly}. Rebuild the {target.Label} player.\n\nMissing file\n{table}");
+
+            LookupInfo = "Method found through the generated C++ tables." +
+                (LookupInfo == null ? "" : "\n" + LookupInfo);
             var files = Directory.EnumerateFiles(cpp, assembly + "*.cpp")
                 .Where(path => Path.GetFileName(path) == assembly + ".cpp" ||
                     Path.GetFileName(path).StartsWith(assembly + "__", StringComparison.Ordinal)).ToArray();
@@ -148,7 +193,7 @@ namespace CodegenLens.Editor
                 if (slot == selectedSlot)
                     symbol = pointer;
                 else if (sibling.Name == method.Name && pointer != "NULL" && pointer != "0")
-                    overloads[pointer] = sibling.Parameters.Count;
+                    RecordOverload(pointer, sibling.Parameters.Count);
             }
             if (symbol == null)
                 throw new InvalidDataException("The IL2CPP method table does not match the stripped assembly.");
@@ -264,6 +309,21 @@ namespace CodegenLens.Editor
                 .Distinct().ToArray();
         }
 
+        private string RegisteredLabel(string symbol)
+        {
+            string name = Regex.Replace(BaseSymbol(symbol), @"_[tm][A-F0-9]{40}", "");
+            string inline = IsInline(symbol) ? "   (inline)" : "";
+            string marker = "_" + sourceMethod.Identifier + "_Tis";
+            int start = name.IndexOf(marker, StringComparison.Ordinal);
+            if (start < 0)
+                return name + inline;
+
+            string arguments = name.Substring(start + marker.Length);
+            if (arguments.EndsWith("_fshared", StringComparison.Ordinal))
+                return sourceMethod.Identifier + "   (fully shared)" + inline;
+            return sourceMethod.Identifier + "<" + arguments.Replace("_Tis", ", ") + ">" + inline;
+        }
+
         private static string DefinitionComment(string[] lines, int header)
         {
             for (int i = header - 1; i >= 0; i--)
@@ -314,7 +374,7 @@ namespace CodegenLens.Editor
                     string fileName = Path.GetFileName(file);
                     string label = fileName;
                     if (prefix == null)
-                        label += "   " + Regex.Replace(symbol, @"_[tm][A-F0-9]{40}", "");
+                        label += "   " + RegisteredLabel(symbol);
                     else if (symbol == prefix + InlineSuffix)
                         label += "   (inline)";
                     else if (symbol != prefix)

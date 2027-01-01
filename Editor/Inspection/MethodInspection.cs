@@ -20,6 +20,7 @@ namespace CodegenLens.Editor
         public bool ShowLocationPicker => LocationCount > 1 ||
             (LocationCount == 1 && panes.Native.Method == null && !lookup.IsRunning);
         public string CppStatus { get; private set; }
+        public string CppLookupInfo => cppReader?.LookupInfo;
         public string NativeStatus { get; private set; }
         public string NativeBuildInfo { get; private set; }
 

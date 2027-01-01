@@ -355,6 +355,8 @@ namespace CodegenLens.Editor
                 tooltip = pane.Method == null ? inspection.CppStatus : pane.Method.LineMap != null
                     ? "C# ↔ C++ uses IL2CPP source_info comments."
                     : "Unity can omit mappings for individual methods. Check EmitSourceMapping under Source map and rebuild this project.";
+                if (pane.Method != null && inspection.CppLookupInfo != null)
+                    tooltip += "\n" + inspection.CppLookupInfo;
                 tooltip = title + "\n" + tooltip;
                 if (choices)
                     tooltip += "\nChoose a generated body or generic specialization.";

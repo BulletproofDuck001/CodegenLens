@@ -21,7 +21,7 @@ namespace CodegenLens.Editor.Tests
                 Array.Empty<Assembly>(), Array.Empty<string>(), AssemblyFlags.None);
             var file = new SourceFile(assembly, "Assets/Worker.cs");
             var source = new SourceMethod("Worker.Run()", 7, "int Run() {\n    return 1;\n}", "Run");
-            reader = new Il2CppMethodReader(file, project, source, CodegenTarget.Android);
+            reader = new Il2CppMethodReader(file, project, source, new AndroidArm64Target(new Tools()));
             Directory.CreateDirectory(reader.Build.Cpp);
         }
 
@@ -48,7 +48,7 @@ namespace CodegenLens.Editor.Tests
             var tools = new Tools("GenericMethods__5.cpp:9", "Generics.cpp:3");
             using var image = new ElfImage(library, debug);
 
-            var bodies = ElfCppResolver.Resolve(image, new ulong?[] { 0x8000, null, 0x8000 }, reader, tools, 42);
+            var bodies = new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8000, null, 0x8000 }, reader, 42);
 
             Assert.That(tools.Calls, Is.EqualTo(1));
             Assert.That(tools.Arguments, Is.EqualTo(new[] { "-is", "-e", reader.Build.Symbols, "0x8000" }));
@@ -70,7 +70,7 @@ namespace CodegenLens.Editor.Tests
             var tools = new Tools("Wrong.cpp:2", "Missing.cpp:1", "??:0");
             using var image = new ElfImage(library, debug);
 
-            var bodies = ElfCppResolver.Resolve(image, new ulong?[] { 0x8000 }, reader, tools, 42);
+            var bodies = new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8000 }, reader, 42);
 
             Assert.That(bodies.Single(b => b.Identifier == "run").CppFileName, Is.EqualTo("Example__7.cpp"));
             Assert.That(bodies.Any(b => b.Identifier == "alias"), Is.False);
@@ -85,7 +85,7 @@ namespace CodegenLens.Editor.Tests
             using var image = new ElfImage(library, debug);
             var tools = new Tools("Main.cpp:3", "Caller.cpp:1");
 
-            var bodies = ElfCppResolver.Resolve(image, new ulong?[] { 0x8000 }, reader, tools);
+            var bodies = new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8000 }, reader);
 
             Assert.That(bodies.Single(b => b.Identifier == "run_inline").CppFileName, Is.EqualTo("Caller.cpp"));
         }
@@ -101,7 +101,7 @@ namespace CodegenLens.Editor.Tests
 
             foreach (var tools in new[] { null, unavailable, new Tools("../Outside.cpp:2", "??:0") })
             {
-                var body = ElfCppResolver.Resolve(image, addresses, reader, tools).Single();
+                var body = new ElfCppResolver(tools).Resolve(image, addresses, reader).Single();
                 Assert.That(body.Identifier, Is.EqualTo("alias"));
                 Assert.That(body.CppFileName, Is.EqualTo("Generics__4.cpp"));
             }
@@ -114,8 +114,8 @@ namespace CodegenLens.Editor.Tests
             var tools = new Tools();
             using var image = new ElfImage(library, debug);
 
-            Assert.That(ElfCppResolver.Resolve(image, new ulong?[] { null, 0 }, reader, tools), Is.Empty);
-            Assert.That(ElfCppResolver.Resolve(image, new ulong?[] { 0x8008 }, reader, tools), Is.Empty);
+            Assert.That(new ElfCppResolver(tools).Resolve(image, new ulong?[] { null, 0 }, reader), Is.Empty);
+            Assert.That(new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8008 }, reader), Is.Empty);
             Assert.That(tools.Calls, Is.Zero);
         }
 
@@ -127,7 +127,7 @@ namespace CodegenLens.Editor.Tests
             using var image = new ElfImage(library, debug);
 
             Assert.Throws<OperationCanceledException>(() =>
-                ElfCppResolver.Resolve(image, new ulong?[] { 0x8000 }, reader, tools));
+                new ElfCppResolver(tools).Resolve(image, new ulong?[] { 0x8000 }, reader));
         }
 
         private sealed class Tools : ILlvmTools

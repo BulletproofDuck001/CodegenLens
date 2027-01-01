@@ -21,6 +21,8 @@ namespace CodegenLens.Editor
         public abstract string DebugFormat { get; }
         public abstract InstructionGuide CreateGuide(SourceMethod method);
         public abstract BuildLayout LocateBuild(string project);
+        public virtual IBinaryMethodResolver CreateMethodResolver() => null;
+
         public abstract NativeMethodReader CreateNativeReader(BuildLayout build, SourceMethod[] bodies,
             Il2CppMethodReader inlineReader = null);
     }

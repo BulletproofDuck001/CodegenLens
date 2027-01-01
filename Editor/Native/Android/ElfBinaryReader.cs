@@ -14,14 +14,17 @@ namespace CodegenLens.Editor
         private readonly string elfClass;
         private readonly string machine;
         private readonly string target;
+        private readonly ElfCppResolver resolver;
 
-        public ElfBinaryReader(ILlvmTools tools, BuildLayout build, string elfClass, string machine, string target)
+        public ElfBinaryReader(ILlvmTools tools, BuildLayout build, string elfClass, string machine, string target,
+            ElfCppResolver resolver = null)
         {
             this.tools = tools;
             this.build = build;
             this.elfClass = elfClass;
             this.machine = machine;
             this.target = target;
+            this.resolver = resolver;
         }
 
         public NativeBinaryInfo Inspect(CancellationToken cancellation)
@@ -33,6 +36,9 @@ namespace CodegenLens.Editor
             var debug = ReadHeader(symbols, cancellation);
             if (binary.id != debug.id)
                 throw new InvalidDataException($"ELF build IDs differ. Supply matching {Path.GetFileName(symbols)} and {Path.GetFileName(library)} in {Path.GetDirectoryName(library)}.");
+
+            if (resolver?.BuildId != null && resolver.BuildId != binary.id)
+                throw new InvalidDataException("The Android build changed. Reselect the method to refresh its native addresses.");
 
             string description = $"{library}\nSymbols: {Path.GetFileName(symbols)}\nELF build ID: {binary.id}";
             return new NativeBinaryInfo(description, debug.sections.Contains(".symtab"),
@@ -53,6 +59,21 @@ namespace CodegenLens.Editor
 
         public IEnumerable<NativeCopy> ReadSymbols(SourceMethod[] bodies, CancellationToken cancellation)
         {
+            if (resolver?.BuildId != null)
+            {
+                foreach (var function in resolver.Functions)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    var body = bodies.FirstOrDefault(item => item.Identifier == function.name);
+                    if (body == null || function.size == 0)
+                        continue;
+                    var copy = new NativeCopy(body, false, null);
+                    copy.Add(function.address, function.address + function.size);
+                    yield return copy;
+                }
+                yield break;
+            }
+
             var names = bodies.Select(body => body.Identifier + " ").ToArray();
             foreach (string line in tools.Run("llvm-nm", cancellation, "--no-sort", "--defined-only", "--format=posix", "-S", build.Symbols))
             {
