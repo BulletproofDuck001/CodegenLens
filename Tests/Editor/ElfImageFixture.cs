@@ -43,7 +43,7 @@ namespace CodegenLens.Editor.Tests
 
         private static byte[] MakeElf(bool debug)
         {
-            var bytes = new byte[Registration + 0x200];
+            var bytes = new byte[Registration + 0x300];
             void Int(int offset, int value) => BitConverter.GetBytes(value).CopyTo(bytes, offset);
             void Text(int offset, string value) => Encoding.ASCII.GetBytes(value).CopyTo(bytes, offset);
 
@@ -74,7 +74,7 @@ namespace CodegenLens.Editor.Tests
             }
             Segment(64, 6, Data, 0x4000, 64);
             Segment(120, 5, Code, 0x8000, 16);
-            Segment(176, 6, Registration, 0x9000, 0x200);
+            Segment(176, 6, Registration, 0x9000, 0x300);
 
             const string names = "\0.shstrtab\0.note.gnu.build-id\0.names\0.symtab\0.rela.dyn\0.data\0.text\0.registration\0";
             void Section(int index, string name, int type, int start, int size, int link = 0, int entrySize = 0)
@@ -89,12 +89,12 @@ namespace CodegenLens.Editor.Tests
             }
             Section(1, ".shstrtab", 3, 0x300, names.Length);
             Section(2, ".note.gnu.build-id", 7, Note, 20);
-            Section(3, ".names", 3, 0x3a0, 64);
-            Section(4, ".symtab", 2, Symbols, 6 * 24, 3, 24);
-            Section(5, ".rela.dyn", 4, Relocations, 11 * 24, 4, 24);
+            Section(3, ".names", 3, 0x3a0, 96);
+            Section(4, ".symtab", 2, Symbols, 7 * 24, 3, 24);
+            Section(5, ".rela.dyn", 4, Relocations, 13 * 24, 4, 24);
             Section(6, ".data", 1, Data, 64);
             Section(7, ".text", 1, Code, 16);
-            Section(8, ".registration", 1, Registration, 0x200);
+            Section(8, ".registration", 1, Registration, 0x300);
             Text(0x300, names);
             Int(Note, 4);
             Int(Note + 4, 4);
@@ -104,7 +104,7 @@ namespace CodegenLens.Editor.Tests
 
             if (debug)
             {
-                Text(0x3a0, "\0table\0run\0alias\0undefined\0g_CodeRegistration\0");
+                Text(0x3a0, "\0table\0run\0alias\0undefined\0g_CodeRegistration\0g_MetadataRegistration\0");
                 void Symbol(int index, int name, byte type, byte section, int address, int size = 8)
                 {
                     int row = Symbols + 24 * index;
@@ -119,6 +119,7 @@ namespace CodegenLens.Editor.Tests
                 Symbol(3, 11, 2, 7, 0x8000);
                 Symbol(4, 17, 2, 0, 0x8000);
                 Symbol(5, 27, 1, 8, 0x9000, 136);
+                Symbol(6, 46, 1, 8, 0x9200, 112);
             }
             else
             {
@@ -132,17 +133,22 @@ namespace CodegenLens.Editor.Tests
 
                 Relocate(0, 0x4000, 0x4020);
                 Relocate(1, 0x4008, 0x8000);
+                Int(Registration + 16, 3);
+                Relocate(2, 0x9018, 0x9198);
+                Int(Registration + 40, 4);
                 Int(Registration + 120, 2);
-                Relocate(2, 0x9080, 0x9090);
-                Relocate(3, 0x9090, 0x90a0);
-                Relocate(4, 0x9098, 0x9100);
-                Relocate(5, 0x90a0, 0x91c0);
-                Relocate(6, 0x9100, 0x91d0);
+                Relocate(3, 0x9080, 0x9090);
+                Relocate(4, 0x9090, 0x90a0);
+                Relocate(5, 0x9098, 0x9100);
+                Relocate(6, 0x90a0, 0x91c0);
+                Relocate(7, 0x9100, 0x91d0);
                 Int(Registration + 0x108, 3);
-                Relocate(7, 0x9110, 0x9180);
-                Relocate(8, 0x9180, 0x8000);
-                Relocate(9, 0x9190, 0x8008);
-                Relocate(10, 0x4018, 0, 1025);
+                Relocate(8, 0x9110, 0x9180);
+                Relocate(9, 0x9180, 0x8000);
+                Relocate(10, 0x9190, 0x8008);
+                Relocate(11, 0x91a8, 0x8000);
+                Int(Registration + 0x210, 3);
+                Relocate(12, 0x4018, 0, 1025);
                 Text(Registration + 0x1c0, "Other.dll");
                 Text(Registration + 0x1d0, "Example.dll");
                 Text(Data + 32, "example");

@@ -61,7 +61,7 @@ namespace CodegenLens.Editor.Tests
             using (var image = new ElfImage(library, debug))
                 Assert.Throws<InvalidDataException>(() => new OrdinaryMethodResolver(image, missing));
 
-            WriteInt(library, Relocations + 5 * 24 + 16, 0x91d0);
+            WriteInt(library, Relocations + 6 * 24 + 16, 0x91d0);
             using var duplicate = new ElfImage(library, debug);
             Assert.Throws<InvalidDataException>(() => new OrdinaryMethodResolver(duplicate, module));
         }
@@ -77,10 +77,10 @@ namespace CodegenLens.Editor.Tests
 
         [TestCase(Registration + 120, -1)]
         [TestCase(Registration + 0x108, int.MaxValue)]
-        [TestCase(Relocations + 2 * 24 + 16, 0)]
-        [TestCase(Relocations + 4 * 24 + 16, 0)]
-        [TestCase(Relocations + 6 * 24 + 16, 0)]
+        [TestCase(Relocations + 3 * 24 + 16, 0)]
+        [TestCase(Relocations + 5 * 24 + 16, 0)]
         [TestCase(Relocations + 7 * 24 + 16, 0)]
+        [TestCase(Relocations + 8 * 24 + 16, 0)]
         public void RejectsInvalidCountsAndMissingPointers(int offset, int value)
         {
             WriteInt(library, offset, value);
@@ -94,7 +94,7 @@ namespace CodegenLens.Editor.Tests
         [TestCase(0x8010)]
         public void RequiresAnAlignedFunctionInExecutableBytes(int address)
         {
-            WriteInt(library, Relocations + 8 * 24 + 16, address);
+            WriteInt(library, Relocations + 9 * 24 + 16, address);
             using var image = new ElfImage(library, debug);
             using var module = ModuleDefinition.CreateModule("Example.dll", ModuleKind.Dll);
             var resolver = new OrdinaryMethodResolver(image, module);

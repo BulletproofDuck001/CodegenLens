@@ -106,7 +106,7 @@ The managed PDB identifies the method and document. [UnitySourceMap.cs](../Edito
 | `pointerCount` | `Il2CppCodeRegistration.genericMethodPointersCount` |
 | `invokerCount` | `Il2CppCodeRegistration.invokerPointersCount` |
 
-A specification identifies a method definition and the argument lists for its declaring type, the method itself or both. `TypeArguments` and `MethodArguments` are indexes into Unity's generic instance table. A registration connects that specification to a generic method pointer **slot**. Several specifications can share one slot. The reader preserves each registration and any invoker or adjustor thunk index. Converting a slot into a native address requires the matching native pointer table.
+A specification identifies a method definition and the argument lists for its declaring type, the method itself or both. `TypeArguments` and `MethodArguments` are indexes into Unity's generic instance table. A registration connects that specification to a generic method pointer **slot**. Several specifications can share one slot. The reader preserves each registration and any invoker or adjustor thunk index. On Android ARM64, [GenericMethodResolver](../Editor/IL2CPP/GenericMethodResolver.cs) reads the matching native pointer table to get the address.
 
 ## 4. Read the native code
 
@@ -149,10 +149,27 @@ var resolver = new OrdinaryMethodResolver(image, strippedModule);
 ulong? address = resolver.Resolve(strippedMethod);
 ```
 
-1. The constructor looks up `g_CodeRegistration` in the debug symbols. It checks for the 136-byte ARM64 layout verified with Unity 6.7. In the Editor’s `libil2cpp/il2cpp-class-internals.h`, the last two fields of `Il2CppCodeRegistration` give the module count at byte 120 and the module array pointer at byte 128.
+1. The constructor uses [Il2CppCodeRegistration.cs](../Editor/IL2CPP/Il2CppCodeRegistration.cs) to locate `g_CodeRegistration` in the debug symbols. It checks for the 136-byte ARM64 layout verified with Unity 6.7. In the Editor’s `libil2cpp/il2cpp-class-internals.h`, the last two fields of `Il2CppCodeRegistration` give the module count at byte 120 and the module array pointer at byte 128.
 2. `FindModule` compares each `Il2CppCodeGenModule.moduleName` with the stripped module's exact name, including `.dll`. The matching module holds its method count at byte 8 and its pointer table at byte 16. Each count occupies four bytes followed by four bytes of padding.
-3. `Resolve` gets the zero-based slot from `ManagedMethodResolver.MethodSlot`. `PointerTable.Read` checks the bounds and reads the relocation at `table start + slot × 8`. A null result means the slot contains no standalone function. A nonzero target must be four-byte aligned and fall within executable bytes.
+3. `Resolve` gets the zero-based slot from `ManagedMethodResolver.MethodSlot`. [Il2CppPointerTable.Read](../Editor/IL2CPP/Il2CppPointerTable.cs) checks the bounds and reads the relocation at `table start + slot × 8`. A null result means the slot contains no standalone function. A nonzero target must be four-byte aligned and fall within executable bytes.
 4. Reuse the resolver for other ordinary methods in the same stripped module. Generic methods and members of generic types need separate registration data. The resolver rejects them explicitly.
+
+#### Finding generic method bodies
+
+A generic definition can have several compiled bodies. Its ordinary method slot can be null even when those bodies exist. [GenericMethodResolver.cs](../Editor/IL2CPP/GenericMethodResolver.cs) handles generic methods and members of generic types in Unity 6.7 Android ARM64 builds. Like the ordinary binary resolver, it runs independently of the Editor window.
+
+```csharp
+using var image = new ElfImage(build.Library, build.Symbols, cancellation);
+using var metadata = new Il2CppMetadata(build.Metadata);
+var resolver = new GenericMethodResolver(image, metadata);
+var matches = resolver.Resolve(strippedMethod, cancellation).ToArray();
+```
+
+1. The constructor reads the generic pointer count at byte 16, the table address at byte 24 and the invoker count at byte 40 of `g_CodeRegistration`. It also checks the 112-byte `g_MetadataRegistration` layout and reads the generic instance count at byte 16. These counts tell the metadata reader how wide the indexes are.
+2. `Resolve` obtains the global definition index from the stripped method. It scans the registrations in `global-metadata.dat` and keeps every entry for that definition.
+3. Each matching `registration.Slot` selects a pointer at `table start + slot × 8`. `ReadFunction` applies the same relocation and executable address checks as the ordinary resolver. The address points to the method body. Any invoker and adjustor thunk indexes stay on the registration.
+
+An empty result means there are no registrations for that definition. A registration with a null `address` has no function in its slot. Different specifications can share the same address, so keep the registrations separate. To look up symbol names and sizes, pass the set of non-null addresses to `ElfImage.Functions` in one call. Type and method argument indexes remain numeric.
 
 ### Windows x86-64
 
